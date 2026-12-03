@@ -49,6 +49,25 @@ export interface AgentStep {
   at: string;
 }
 
+export interface BuildGuideView {
+  difficulty: 1 | 2 | 3;
+  difficulty_ar: string;
+  difficulty_en: string;
+  hours: number;
+  tools: Array<{ ar: string; en: string }>;
+  solder_parts: string[];
+  steps: Array<{ title_ar: string; title_en: string; detail_ar: string; detail_en: string; solder?: boolean }>;
+  safety: Array<{ ar: string; en: string }>;
+  shopping: Array<{ store: string; label: string; items: Array<{ name: string; model: string; qty: number; line_jod: number; url: string | null }>; total_jod: number }>;
+  adapted: Array<{ ar: string; en: string }>;
+}
+
+export interface StartExtras {
+  mode: 'shop' | 'maker';
+  profile?: { experience?: string | null; solder?: boolean | null; age?: number | null } | null;
+  shop?: Record<string, string | number> | null;
+}
+
 export interface AgentRunView {
   id: string;
   status: RunStatus;
@@ -95,6 +114,10 @@ export interface AgentRunView {
   trace: AgentStep[];
   summary_ar: string;
   summary_en: string;
+  mode?: 'shop' | 'maker';
+  profile?: { experience: 'beginner' | 'some' | 'pro' | null; solder: boolean | null; age: number | null };
+  shop?: { shop_name: string; shop_phone: string; customer_name: string; labor_jod: number; margin_pct: number; valid_days: number } | null;
+  build_guide?: BuildGuideView | null;
   approval: { decision: 'approved' | 'rejected'; at: string; note: string } | null;
   exports_unlocked: boolean;
   exports: Array<{ kind: string; url: string }>;
@@ -169,11 +192,19 @@ export interface RunSummary {
   robot_label: string | null;
   budget_jod: number | null;
   total_jod: number;
+  mode?: 'shop' | 'maker';
+  customer_name?: string;
 }
 
 export const agentApi = {
-  startStream(message: string, onStep: (s: AgentStep) => void): Promise<AgentRunView> {
-    return stream('/api/v1/agent/runs?stream=1', { message }, onStep);
+  startStream(message: string, onStep: (s: AgentStep) => void, extras?: StartExtras): Promise<AgentRunView> {
+    return stream('/api/v1/agent/runs?stream=1', { message, ...(extras ?? {}) }, onStep);
+  },
+  updateShop(id: string, patch: Record<string, string | number>): Promise<AgentRunView> {
+    return call(`/api/v1/agent/runs/${id}/shop`, { method: 'PATCH', body: JSON.stringify(patch) });
+  },
+  updateProfile(id: string, patch: { experience?: string; solder?: boolean }): Promise<AgentRunView> {
+    return call(`/api/v1/agent/runs/${id}/profile`, { method: 'PATCH', body: JSON.stringify(patch) });
   },
   answerStream(id: string, message: string, onStep: (s: AgentStep) => void): Promise<AgentRunView> {
     return stream(`/api/v1/agent/runs/${id}/answer?stream=1`, { message }, onStep);

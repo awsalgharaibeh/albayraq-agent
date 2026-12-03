@@ -70,3 +70,34 @@ export function robotLabel(type: string | null | undefined, lang: 'ar' | 'en'): 
   if (!type) return '';
   return ROBOT_LABELS[type as RobotType]?.[lang] ?? type.replace(/_/g, ' ');
 }
+
+/** One-line plain-language explanation of each part role, for people new to robotics. */
+export const ROLE_HELP: Record<string, { ar: string; en: string }> = {
+  controller: { ar: 'عقل الروبوت: لوحة صغيرة بتشغّل الكود وبتقرأ الحساسات وبتعطي أوامر للمواتير.', en: "The robot's brain: a small board that runs the code, reads sensors and commands the motors." },
+  motor_driver: { ar: 'وسيط بين الكنترولر والمواتير: الكنترولر ضعيف ما بيقدر يشغل موتور مباشرة، فهاي القطعة بتمرر تيار البطارية للموتور.', en: 'Sits between the controller and motors: the controller cannot power a motor directly, so this passes battery current to it.' },
+  drive_motor: { ar: 'المواتير اللي بتحرك العجلات. معها علبة تروس بتعطيها قوة.', en: 'The motors that turn the wheels, with a gearbox for torque.' },
+  line_sensor: { ar: 'حساسات تحت الروبوت بتفرّق بين الأسود والأبيض عشان يمشي على الخط.', en: 'Sensors under the robot that tell black from white so it can follow a line.' },
+  distance_sensor: { ar: 'بيقيس المسافة لقدّام (زي الخفاش) عشان الروبوت يشوف العوائق.', en: 'Measures distance ahead (like a bat) so the robot can see obstacles.' },
+  wall_sensor: { ar: 'حساسات على الجوانب بتعرف وين الحيطان، مهمة لروبوت المتاهة.', en: 'Side sensors that detect walls, key for a maze robot.' },
+  flame_sensor: { ar: 'بيكشف ضوء اللهب الأحمر/تحت الأحمر عشان يلاقي النار.', en: 'Detects the infrared light of a flame to find fire.' },
+  imu: { ar: 'بيحس بالميلان والدوران، مهم للتوازن والطيران.', en: 'Senses tilt and rotation, needed for balancing and flying.' },
+  camera: { ar: 'كاميرا للبث أو للتعرف على الأشياء.', en: 'A camera for streaming video or recognising objects.' },
+  lidar: { ar: 'ليزر بيلف وبيرسم خريطة للمكان حوالين الروبوت.', en: 'A spinning laser that maps the space around the robot.' },
+  encoders: { ar: 'بتعدّ لفات العجلة عشان الروبوت يعرف قديش مشي.', en: 'Count wheel turns so the robot knows how far it went.' },
+  battery: { ar: 'مصدر الطاقة. الفولتية لازم تناسب المواتير والدرايفر.', en: 'The power source; its voltage must suit the motors and driver.' },
+  regulator: { ar: 'بينزّل فولتية البطارية لـ 5 فولت ثابتة للكنترولر والحساسات.', en: 'Steps the battery down to a steady 5 V for the controller and sensors.' },
+  chassis: { ar: 'جسم الروبوت اللي بتتركب عليه كل القطع.', en: 'The body that everything mounts on.' },
+  frame_kit: { ar: 'الهيكل الأساسي للروبوت.', en: 'The main frame of the robot.' },
+  servo: { ar: 'موتور صغير بيلف لزاوية محددة بدقة، للذراع والملقط.', en: 'A small motor that turns to an exact angle, for arms and grippers.' },
+  servo_driver: { ar: 'لوحة بتشغّل سيرفوهات كثير مع بعض وبتريّح الكنترولر.', en: 'A board that drives many servos at once and offloads the controller.' },
+  gripper: { ar: 'الملقط اللي بيمسك الأشياء.', en: 'The claw that picks things up.' },
+  telemetry: { ar: 'اتصال لاسلكي (بلوتوث أو راديو) عشان تتحكم من التلفون أو ريموت.', en: 'Wireless link (Bluetooth or radio) for phone or remote control.' },
+  radio: { ar: 'مستقبل الريموت اللاسلكي.', en: 'The receiver for the wireless remote.' },
+  flight_controller: { ar: 'عقل الدرون: بيوازنه بالهوا مئات المرات بالثانية.', en: "The drone's brain: keeps it stable hundreds of times a second." },
+  esc: { ar: 'متحكم سرعة لكل موتور درون.', en: 'Speed controller for each drone motor.' },
+  flight_esc: { ar: 'متحكم سرعة لكل موتور درون.', en: 'Speed controller for each drone motor.' },
+  props: { ar: 'المراوح. انتبه، حادة وبتلف بسرعة كبيرة.', en: 'Propellers: sharp and very fast, handle with care.' },
+  pump: { ar: 'مضخة مي صغيرة.', en: 'A small water pump.' },
+  weapon: { ar: 'سلاح الروبوت القتالي (دوّار أو قلّاب).', en: 'The combat robot weapon (spinner or flipper).' },
+  armor: { ar: 'دروع لحماية الروبوت.', en: 'Armour to protect the robot.' },
+};

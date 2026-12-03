@@ -32,6 +32,8 @@ import {
   recordExport,
   startRun,
   type AgentRun,
+  updateShop,
+  updateProfile,
 } from './agent/orchestrator.ts';
 import { EXPORT_KINDS, buildExport, robotRenderSvg, verifyPackage, type ExportKind } from './agent/exporter.ts';
 import { assemblyForViewer } from './agent/mechanical.ts';
@@ -1418,6 +1420,8 @@ async function startServer() {
         robot_label: r.robot_label,
         budget_jod: r.budget_jod,
         total_jod: r.totals.parts_jod,
+        mode: r.mode,
+        customer_name: r.shop?.customer_name ?? '',
       })),
     });
   });
@@ -1451,6 +1455,9 @@ async function startServer() {
       robot_type: req.body?.robot_type ?? null,
       stores: Array.isArray(req.body?.stores) ? req.body.stores : undefined,
       owned_parts: parseOwnedParts(req.body?.owned_parts),
+      mode: req.body?.mode === 'maker' ? ('maker' as const) : ('shop' as const),
+      profile: req.body?.profile && typeof req.body.profile === 'object' ? req.body.profile : null,
+      shop: req.body?.shop && typeof req.body.shop === 'object' ? req.body.shop : null,
     };
     if (req.query.stream) {
       return streamRun(req, res, (onStep) => startRun({ ...options, onStep: onStep as never }));
@@ -1462,6 +1469,23 @@ async function startServer() {
       console.error('agent run failed', err);
       return res.status(500).json({ detail: 'The agent failed to finish this request.' });
     }
+  });
+
+  app.patch('/api/v1/agent/runs/:id/shop', (req, res) => {
+    const run = updateShop(req.params.id, req.body ?? {});
+    if (!run) return res.status(404).json({ detail: 'Run not found' });
+    return res.json(publicRun(run));
+  });
+
+  app.patch('/api/v1/agent/runs/:id/profile', (req, res) => {
+    const b = req.body ?? {};
+    const run = updateProfile(req.params.id, {
+      experience: ['beginner', 'some', 'pro'].includes(b.experience) ? b.experience : undefined,
+      solder: typeof b.solder === 'boolean' ? b.solder : undefined,
+      age: Number(b.age) > 0 ? Math.round(Number(b.age)) : undefined,
+    });
+    if (!run) return res.status(404).json({ detail: 'Run not found' });
+    return res.json(publicRun(run));
   });
 
   app.get('/api/v1/agent/runs/:id', (req, res) => {

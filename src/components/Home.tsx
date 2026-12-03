@@ -1,48 +1,124 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CircleCheck, ClipboardList, Clock, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleCheck, ClipboardList, Clock, Code2, Copy, Link2, Search, ShieldCheck, Sparkles, Store, User, Wrench } from 'lucide-react';
 import { useLang } from '@/src/lib/i18n';
 import { agentApi, type RunSummary } from '@/src/lib/agentApi';
 import { robotLabel } from '@/src/lib/labels';
+import { customerLink, setMode, setShopSettings, useMode, useShopLink, useShopSettings, type Experience, type Mode } from '@/src/lib/mode';
+import { cn } from '@/src/lib/utils';
 
-const EXAMPLES = [
-  { img: '/examples/line-follower.webp', ar: 'بدي روبوت متبع خط بأقل من 60 دينار', en: 'A line-following robot under 60 JD', tag_ar: 'متبع خط', tag_en: 'Line follower' },
-  { img: '/examples/phone-car.webp', ar: 'بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40', en: 'A car I control from my phone, budget 40', tag_ar: 'سيارة بلوتوث', tag_en: 'Phone RC car' },
-  { img: '/examples/obstacle.webp', ar: 'روبوت بيتجنب العوائق ب 45 دينار', en: 'An obstacle-avoiding robot for 45 JD', tag_ar: 'تجنب عوائق', tag_en: 'Obstacle avoider' },
-  { img: '/examples/robot-arm.webp', ar: 'ابني بده ذراع روبوت صغير يمسك اغراض، معنا ميه دينار', en: 'My son wants a small robot arm that grabs things, we have 100', tag_ar: 'ذراع روبوت', tag_en: 'Robot arm' },
-];
+const EXAMPLES: Record<Mode, Array<{ img: string; ar: string; tag_ar: string; tag_en: string }>> = {
+  shop: [
+    { img: '/examples/line-follower.webp', ar: 'زبون بده روبوت متبع خط بأقل من 60 دينار', tag_ar: 'متبع خط', tag_en: 'Line follower' },
+    { img: '/examples/phone-car.webp', ar: 'زبون بده سيارة بتتحكم فيها من التلفون، ميزانيته 40', tag_ar: 'سيارة بلوتوث', tag_en: 'Phone RC car' },
+    { img: '/examples/obstacle.webp', ar: 'طالب بده روبوت بيتجنب العوائق لمشروع تخرج ب 45 دينار', tag_ar: 'تجنب عوائق', tag_en: 'Obstacle avoider' },
+    { img: '/examples/robot-arm.webp', ar: 'مدرسة بدها ذراع روبوت صغير يمسك اغراض، معهم ميه دينار', tag_ar: 'ذراع روبوت', tag_en: 'Robot arm' },
+  ],
+  maker: [
+    { img: '/examples/phone-car.webp', ar: 'هدية لابني عمره 10 سنين، سيارة بيتحكم فيها من التلفون ب 40 دينار', tag_ar: 'هدية لولد', tag_en: 'Gift for a kid' },
+    { img: '/examples/line-follower.webp', ar: 'أول مرة بعمل روبوت، بدي متبع خط بأقل من 60 دينار', tag_ar: 'أول روبوت', tag_en: 'First robot' },
+    { img: '/examples/obstacle.webp', ar: 'مشروع تخرج: روبوت بيتجنب العوائق ب 45 دينار', tag_ar: 'مشروع تخرج', tag_en: 'Graduation project' },
+    { img: '/examples/robot-arm.webp', ar: 'بدي ذراع روبوت يمسك اغراض للمسابقة، معي ميه دينار', tag_ar: 'مسابقة', tag_en: 'Competition' },
+  ],
+};
 
 const COPY = {
   ar: {
-    badge: 'وكيل ذكي لمحلات الروبوتات',
-    title: 'عرض سعر كامل لأي روبوت، بدقائق',
-    lead: 'اكتب طلب الزبون زي ما حكاه. البيرق بيختار القطع على قد الميزانية، بيقارن الأسعار، بيفحص إنها بتشتغل مع بعض، وبيجهز التوصيل والكود والهيكل. وإنت بتوافق قبل أي إشي نهائي.',
-    placeholder: 'مثلاً: بدي روبوت متبع خط بأقل من 60 دينار',
-    go: 'جهّز العرض',
+    who: 'مين بيستخدم البيرق؟',
+    modes: {
+      shop: { title: 'صاحب محل', desc: 'بجهّز عرض سعر لزبون' },
+      maker: { title: 'بدي أبني روبوت', desc: 'طالب، هاوي، أهل، مدرسة' },
+    },
+    badge: { shop: 'وكيل ذكي لمحلات الروبوتات', maker: 'مساعدك لبناء أول روبوت إلك' },
+    title: { shop: 'عرض سعر كامل لأي روبوت، بدقائق', maker: 'احكيلي شو بدك، وأنا بجهزلك كل إشي' },
+    lead: {
+      shop: 'اكتب طلب الزبون زي ما حكاه. البيرق بيختار القطع على قد الميزانية، بيقارن الأسعار، بيفحص إنها بتشتغل مع بعض، وبيجهز التوصيل والكود والهيكل. وإنت بتوافق قبل أي إشي نهائي.',
+      maker: 'اكتب شو الروبوت اللي ببالك وقديش ميزانيتك. البيرق بيختارلك القطع ووين تشتريها، وبيشرحلك كل قطعة شو بتعمل، وبيعطيك دليل تجميع خطوة بخطوة والكود جاهز.',
+    },
+    placeholder: { shop: 'مثلاً: زبون بده روبوت متبع خط بأقل من 60 دينار', maker: 'مثلاً: بدي سيارة بتحكم فيها من التلفون، ميزانيتي 40' },
+    go: { shop: 'جهّز العرض', maker: 'صمّم روبوتي' },
+    experience: 'خبرتك:',
+    exp: { beginner: 'أول مرة', some: 'عندي خبرة', pro: 'محترف' } as Record<Experience, string>,
+    solder: 'عندك كاوية لحام؟',
+    yes: 'آه',
+    no: 'لا',
     examples: 'جرّب مثال بكبسة وحدة',
-    recent: 'آخر العروض',
-    steps: [
-      { title: 'اكتب الطلب', desc: 'بالعامية أو بالإنجليزي، مع الميزانية بالدينار.' },
-      { title: 'الوكيل بيشتغل', desc: 'بيختار القطع، بيقارن المتاجر، وبيفحص الفولتية والتيار والأطراف.' },
-      { title: 'راجع ووافق', desc: 'بتعدّل إذا بدك، وبعد الموافقة بتنزّل العرض والمخطط والكود وملف الطباعة.' },
-    ],
+    recent: { shop: 'آخر العروض', maker: 'آخر مشاريعك' },
+    steps: {
+      shop: [
+        { title: 'اكتب الطلب', desc: 'بالعامية أو بالإنجليزي، مع الميزانية بالدينار.' },
+        { title: 'الوكيل بيشتغل', desc: 'بيختار القطع، بيقارن المتاجر، وبيفحص الفولتية والتيار والأطراف.' },
+        { title: 'راجع ووافق', desc: 'بتضيف أجرة التركيب وهامشك، وبعد الموافقة بتطبع العرض للزبون.' },
+      ],
+      maker: [
+        { title: 'احكي فكرتك', desc: 'بكلامك العادي، وإذا أول مرة إلك احكيلنا.' },
+        { title: 'الوكيل بيختار وبيشرح', desc: 'كل قطعة مع شرح بسيط شو بتعمل، ووين تشتريها وبقديش.' },
+        { title: 'ابني خطوة بخطوة', desc: 'دليل تجميع، مخطط توصيل مرقّم، كود جاهز، وملف طباعة للهيكل.' },
+      ],
+    },
     note: 'ما في أي طلب شراء أو دفع. الأسعار تقديرية لحد ما تتأكد مع المتجر.',
-    status: { awaiting_approval: 'بانتظار موافقتك', approved: 'موافق عليه', rejected: 'مرفوض', needs_input: 'بحاجة جواب' } as Record<string, string>,
+    status: { awaiting_approval: 'بانتظار الموافقة', approved: 'موافق عليه', rejected: 'مرفوض', needs_input: 'بحاجة جواب' } as Record<string, string>,
+    fromShop: (n: string) => `أهلاً! ${n} بيساعدك تصمم روبوتك. لما تخلص بتقدر تبعتله القائمة مباشرة.`,
+    shopPanel: {
+      title: 'خلّي زبائنك يصمموا روبوتهم لحالهم',
+      desc: 'حط اسم محلك ورقم الواتساب، وبتطلعلك رابط إلك تحطه على صفحتك أو موقعك. الزبون بيصمم روبوته، وبيبعتلك القائمة على واتساب جاهزة.',
+      name: 'اسم المحل',
+      phone: 'واتساب (مع رمز الدولة، مثلاً 9627…)',
+      labor: 'أجرة التركيب الافتراضية (دينار)',
+      margin: 'هامش الربح الافتراضي %',
+      link: 'رابط لزبائنك',
+      embed: 'كود تضمين على موقعك',
+      copy: 'نسخ',
+      copied: 'انسخ ✓',
+    },
   },
   en: {
-    badge: 'An AI agent for robotics shops',
-    title: 'A complete robot quote in minutes',
-    lead: "Type the customer's request as they said it. Albayraq picks parts within the budget, compares prices, checks they work together, and prepares wiring, code and a printable chassis. You approve before anything is final.",
-    placeholder: 'e.g. a line-following robot under 60 JD',
-    go: 'Prepare the quote',
+    who: 'Who is using Albayraq?',
+    modes: {
+      shop: { title: 'Shop owner', desc: 'Quoting a customer' },
+      maker: { title: 'I want to build one', desc: 'Student, hobbyist, parent, school' },
+    },
+    badge: { shop: 'An AI agent for robotics shops', maker: 'Your helper for building your own robot' },
+    title: { shop: 'A complete robot quote in minutes', maker: 'Tell me what you want, I prepare everything' },
+    lead: {
+      shop: "Type the customer's request as they said it. Albayraq picks parts within the budget, compares prices, checks they work together, and prepares wiring, code and a printable chassis. You approve before anything is final.",
+      maker: 'Describe the robot you have in mind and your budget. Albayraq picks the parts and where to buy them, explains what each one does, and gives you a step-by-step build guide with ready code.',
+    },
+    placeholder: { shop: 'e.g. a customer wants a line-following robot under 60 JD', maker: 'e.g. a car I can drive from my phone, budget 40' },
+    go: { shop: 'Prepare the quote', maker: 'Design my robot' },
+    experience: 'Experience:',
+    exp: { beginner: 'First time', some: 'Some', pro: 'Pro' } as Record<Experience, string>,
+    solder: 'Soldering iron?',
+    yes: 'Yes',
+    no: 'No',
     examples: 'Try an example in one click',
-    recent: 'Recent quotes',
-    steps: [
-      { title: 'Type the request', desc: 'In Jordanian Arabic or English, with the budget in JOD.' },
-      { title: 'The agent works', desc: 'Picks parts, compares stores, checks voltage, current and pins.' },
-      { title: 'Review and approve', desc: 'Edit if needed; after approval, download the quote, schematic, code and print file.' },
-    ],
+    recent: { shop: 'Recent quotes', maker: 'Your recent projects' },
+    steps: {
+      shop: [
+        { title: 'Type the request', desc: 'In Jordanian Arabic or English, with the budget in JOD.' },
+        { title: 'The agent works', desc: 'Picks parts, compares stores, checks voltage, current and pins.' },
+        { title: 'Review and approve', desc: 'Add labour and your margin; after approval, print the quote for the customer.' },
+      ],
+      maker: [
+        { title: 'Describe your idea', desc: 'In plain words, and tell us if it is your first build.' },
+        { title: 'The agent picks and explains', desc: 'Every part with a plain explanation, where to buy it and for how much.' },
+        { title: 'Build step by step', desc: 'Build guide, numbered wiring, ready code and a printable chassis.' },
+      ],
+    },
     note: 'No orders or payments are made. Prices are estimates until confirmed with the store.',
     status: { awaiting_approval: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected', needs_input: 'Needs an answer' } as Record<string, string>,
+    fromShop: (n: string) => `Welcome! ${n} is helping you design your robot. When you finish you can send them the list directly.`,
+    shopPanel: {
+      title: 'Let your customers design their own robot',
+      desc: 'Add your shop name and WhatsApp number to get a link for your page or website. Customers design their robot and send you the list on WhatsApp.',
+      name: 'Shop name',
+      phone: 'WhatsApp (with country code, e.g. 9627…)',
+      labor: 'Default assembly fee (JD)',
+      margin: 'Default margin %',
+      link: 'Link for your customers',
+      embed: 'Embed code for your website',
+      copy: 'Copy',
+      copied: 'Copied ✓',
+    },
   },
 };
 
@@ -53,34 +129,105 @@ const STATUS_TONE: Record<string, string> = {
   needs_input: 'bg-sky-400/15 text-sky-200',
 };
 
+function CopyField({ value, label, copy, copied }: { value: string; label: string; copy: string; copied: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="space-y-1">
+      <div className="text-xs text-faint">{label}</div>
+      <div className="flex gap-2">
+        <input readOnly dir="ltr" value={value} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-white/12 bg-canvas px-3 py-2 text-xs text-muted" />
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(value).then(() => {
+              setDone(true);
+              window.setTimeout(() => setDone(false), 1500);
+            }).catch(() => undefined);
+          }}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs text-ink hover:bg-white/[0.05] cursor-pointer"
+        >
+          <Copy className="size-3.5" />
+          {done ? copied : copy}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { lang } = useLang();
   const c = COPY[lang];
   const ar = lang === 'ar';
+  const mode = useMode();
+  const shopLink = useShopLink();
+  const settings = useShopSettings();
   const [text, setText] = useState('');
+  const [exp, setExp] = useState<Experience | null>(null);
+  const [solder, setSolder] = useState<boolean | null>(null);
   const [recent, setRecent] = useState<RunSummary[]>([]);
   const Arrow = ar ? ArrowLeft : ArrowRight;
-  const go = (q: string) => q.trim().length >= 3 && onNavigate(`/agent?q=${encodeURIComponent(q.trim())}`);
-  const icons = [ClipboardList, Search, ShieldCheck];
+  const icons = mode === 'shop' ? [ClipboardList, Search, ShieldCheck] : [Sparkles, Search, Wrench];
+
+  const go = (q: string) => {
+    if (q.trim().length < 3) return;
+    const params = new URLSearchParams({ q: q.trim(), mode });
+    if (mode === 'maker' && exp) params.set('exp', exp);
+    if (mode === 'maker' && solder !== null) params.set('solder', solder ? '1' : '0');
+    onNavigate(`/agent?${params.toString()}`);
+  };
 
   useEffect(() => {
     agentApi
       .list()
-      .then((r) => setRecent(r.items.filter((x) => x.status !== 'needs_input').slice(0, 6)))
+      .then((r) => setRecent(r.items.filter((x) => x.status !== 'needs_input')))
       .catch(() => undefined);
   }, []);
+  const shownRecent = recent.filter((r) => (r.mode ?? 'shop') === mode).slice(0, 6);
+
+  const chip = (active: boolean) =>
+    cn('rounded-full border px-3 py-1 text-xs transition-colors cursor-pointer', active ? 'border-signal bg-signal/15 text-signal' : 'border-white/12 text-muted hover:text-ink');
 
   return (
-    <div className="space-y-14 py-4 sm:py-8">
-      <section className="fade-up mx-auto max-w-3xl space-y-5 text-center">
+    <div className="space-y-12 py-2 sm:py-6">
+      {shopLink ? (
+        <div className="fade-up flex items-center gap-3 rounded-2xl border border-signal/25 bg-signal/[0.07] px-4 py-3 text-sm">
+          <Store className="size-5 shrink-0 text-signal" />
+          <span>{c.fromShop(shopLink.shop_name)}</span>
+        </div>
+      ) : (
+        <section className="fade-up mx-auto max-w-xl space-y-2 text-center">
+          <div className="text-xs text-faint">{c.who}</div>
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5">
+            {(['shop', 'maker'] as Mode[]).map((m) => {
+              const Icon = m === 'shop' ? Store : User;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={cn('flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-all cursor-pointer', mode === m ? 'bg-signal text-signal-ink shadow-lg shadow-signal/20' : 'text-muted hover:bg-white/[0.05]')}
+                >
+                  <Icon className="size-5 shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold">{c.modes[m].title}</span>
+                    <span className={cn('block truncate text-[11px]', mode === m ? 'text-signal-ink/70' : 'text-faint')}>{c.modes[m].desc}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section key={mode} className="fade-up mx-auto max-w-3xl space-y-5 text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/25 bg-signal/[0.07] px-3 py-1 text-xs text-signal">
           <Sparkles className="size-3.5" />
-          {c.badge}
+          {c.badge[mode]}
         </span>
         <h1 className="text-3xl font-bold leading-tight sm:text-5xl">
-          <span className="bg-gradient-to-l from-signal via-white to-signal bg-clip-text text-transparent">{c.title}</span>
+          <span className="bg-gradient-to-l from-signal via-white to-signal bg-clip-text text-transparent">{c.title[mode]}</span>
         </h1>
-        <p className="mx-auto max-w-2xl leading-relaxed text-muted">{c.lead}</p>
+        <p className="mx-auto max-w-2xl leading-relaxed text-muted">{c.lead[mode]}</p>
         <div className="glass-card rounded-2xl p-3 text-start transition-colors focus-within:border-signal/40">
           <textarea
             dir="auto"
@@ -93,17 +240,36 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
                 go(text);
               }
             }}
-            placeholder={c.placeholder}
+            placeholder={c.placeholder[mode]}
             className="w-full resize-none bg-transparent px-2 py-1 text-lg text-white placeholder:text-faint focus:outline-none"
           />
-          <div className="flex justify-end pt-2">
+          <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
+            {mode === 'maker' ? (
+              <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-faint">{c.experience}</span>
+                  {(['beginner', 'some', 'pro'] as Experience[]).map((e) => (
+                    <button key={e} type="button" onClick={() => setExp(exp === e ? null : e)} className={chip(exp === e)}>
+                      {c.exp[e]}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-faint">{c.solder}</span>
+                  <button type="button" onClick={() => setSolder(solder === true ? null : true)} className={chip(solder === true)}>{c.yes}</button>
+                  <button type="button" onClick={() => setSolder(solder === false ? null : false)} className={chip(solder === false)}>{c.no}</button>
+                </div>
+              </div>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
               disabled={text.trim().length < 3}
               onClick={() => go(text)}
-              className="btn-glow inline-flex items-center gap-2 rounded-xl bg-signal px-6 py-3 font-bold text-signal-ink disabled:opacity-40 cursor-pointer"
+              className="btn-glow ms-auto inline-flex items-center gap-2 rounded-xl bg-signal px-6 py-3 font-bold text-signal-ink disabled:opacity-40 cursor-pointer"
             >
-              {c.go}
+              {c.go[mode]}
               <Arrow className="size-4" />
             </button>
           </div>
@@ -113,9 +279,9 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
       <section className="space-y-4">
         <h2 className="text-center text-sm font-semibold text-muted">{c.examples}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {EXAMPLES.map((ex, i) => (
+          {EXAMPLES[mode].map((ex, i) => (
             <button
-              key={ex.img}
+              key={`${mode}-${ex.img}`}
               type="button"
               onClick={() => go(ex.ar)}
               className="glass-card card-lift fade-up group overflow-hidden rounded-2xl text-start cursor-pointer"
@@ -135,7 +301,7 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        {c.steps.map((s, i) => {
+        {c.steps[mode].map((s, i) => {
           const Icon = icons[i];
           return (
             <div key={s.title} className="glass-card rounded-2xl p-5">
@@ -152,14 +318,61 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
         })}
       </section>
 
-      {recent.length ? (
+      {mode === 'shop' && !shopLink ? (
+        <section className="glass-card grid gap-5 rounded-3xl p-5 sm:p-6 lg:grid-cols-2">
+          <div className="space-y-3">
+            <h2 className="flex items-center gap-2 text-lg font-bold">
+              <Link2 className="size-5 text-signal" />
+              {c.shopPanel.title}
+            </h2>
+            <p className="text-sm leading-relaxed text-muted">{c.shopPanel.desc}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ['shop_name', c.shopPanel.name, 'text'],
+                  ['shop_phone', c.shopPanel.phone, 'tel'],
+                  ['labor_jod', c.shopPanel.labor, 'number'],
+                  ['margin_pct', c.shopPanel.margin, 'number'],
+                ] as const
+              ).map(([key, label, type]) => (
+                <label key={key} className="space-y-1">
+                  <span className="text-xs text-faint">{label}</span>
+                  <input
+                    type={type}
+                    dir={type === 'text' ? 'auto' : 'ltr'}
+                    min={0}
+                    value={String(settings[key] || '')}
+                    onChange={(e) => setShopSettings({ [key]: type === 'number' ? Number(e.target.value) || 0 : e.target.value })}
+                    className="w-full rounded-lg border border-white/12 bg-canvas px-3 py-2 text-sm text-white focus:border-signal focus:outline-none"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3 self-end">
+            <CopyField value={customerLink(settings)} label={c.shopPanel.link} copy={c.shopPanel.copy} copied={c.shopPanel.copied} />
+            <CopyField
+              value={`<iframe src="${customerLink(settings, true)}" style="width:100%;height:900px;border:0;border-radius:16px" title="Albayraq"></iframe>`}
+              label={c.shopPanel.embed}
+              copy={c.shopPanel.copy}
+              copied={c.shopPanel.copied}
+            />
+            <a href={customerLink(settings)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-signal hover:underline">
+              <Code2 className="size-3.5" />
+              {ar ? 'جرّب الرابط كأنك زبون' : 'Try the link as a customer'}
+            </a>
+          </div>
+        </section>
+      ) : null}
+
+      {shownRecent.length ? (
         <section className="space-y-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-muted">
             <Clock className="size-4" />
-            {c.recent}
+            {c.recent[mode]}
           </h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {recent.map((r) => (
+            {shownRecent.map((r) => (
               <button
                 key={r.id}
                 type="button"
@@ -170,7 +383,7 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
                   <span className="font-semibold">{r.robot_type ? robotLabel(r.robot_type, lang) : r.robot_label}</span>
                   <span className={`rounded-full px-2 py-0.5 text-[11px] ${STATUS_TONE[r.status] ?? 'bg-white/10'}`}>{c.status[r.status] ?? r.status}</span>
                 </div>
-                <p dir="auto" className="text-xs text-faint line-clamp-1">{r.request}</p>
+                <p dir="auto" className="text-xs text-faint line-clamp-1">{r.customer_name ? `${r.customer_name} · ` : ''}{r.request}</p>
                 <div className="text-sm tabular-nums text-signal" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>
                   {r.total_jod.toFixed(2)} JD{r.budget_jod ? <span className="text-faint"> / {r.budget_jod}</span> : null}
                 </div>

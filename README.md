@@ -28,6 +28,18 @@ Open the live link, paste a request, press **جهّز العرض**.
 All 15 Jordanian-Arabic test requests and 9 unseen/edge inputs are in
 [`agent/scenarios.json`](agent/scenarios.json).
 
+## Two kinds of user
+
+| | Shop owner | Builds it themselves (student, hobbyist, parent, school) |
+|---|---|---|
+| Types | The customer's request | Their own idea, optionally "first time", "no soldering iron", a child's age |
+| Gets | Quote with customer name, assembly fee, margin and validity, printable for the customer | Plain-language explanation of every part, shopping list by store, build guide with difficulty, time, tools and safety |
+| Approval | The owner approves the quote | The builder approves the list |
+
+The agent reads the builder's profile from the text (or the chips) and adapts: it estimates difficulty and time, flags parts that need soldering and tells someone without an iron to have the shop solder them, and adds supervision notes for young builders. Every package includes `BUILD_GUIDE.md`, and the verifier re-reads it.
+
+**Shop link:** on the home page a shop owner enters the shop name and WhatsApp number and gets a customer link (`/?shop=…&phone=…`) and an `<iframe>` embed code. Customers who open it design their robot in "build it myself" mode and, after approving, send the list to the shop on WhatsApp in one tap.
+
 ## Run it locally
 
 **Requirements:** Node.js 22 or newer, npm. No database. Keys are optional.

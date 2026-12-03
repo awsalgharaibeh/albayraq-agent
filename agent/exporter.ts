@@ -3,8 +3,9 @@
 // wiring schematic (SVG + CSV), starter code, a formatted cost report (HTML),
 // and one ZIP holding all of them.
 
+import { guideMarkdown } from './buildguide.ts';
 import zlib from 'node:zlib';
-import { getDesign, recordVerification, type AgentRun } from './orchestrator.ts';
+import { customerQuote, getDesign, recordVerification, type AgentRun } from './orchestrator.ts';
 import { chassisStl } from './mechanical.ts';
 import { renderWiringSvg } from './wiringview.ts';
 import { renderAssemblySvg } from './render.ts';
@@ -60,8 +61,17 @@ export function quoteCsv(run: AgentRun): string {
   rows.push(['', '', 'Total (JOD)', '', '', '', run.totals.parts_jod.toFixed(2)]);
   rows.push(['', '', 'Budget (JOD)', '', '', '', (run.budget_jod ?? 0).toFixed(2)]);
   rows.push(['', '', 'Headroom (JOD)', '', '', '', run.totals.headroom_jod.toFixed(2)]);
+  if (run.mode === 'shop' && run.shop && (run.shop.labor_jod || run.shop.margin_pct)) {
+    const q = customerQuote(run);
+    rows.push([]);
+    rows.push(['', '', `Customer: ${run.shop.customer_name || '—'}`]);
+    rows.push(['', '', `Shop margin ${run.shop.margin_pct}% (JOD)`, '', '', '', q.margin_jod.toFixed(2)]);
+    rows.push(['', '', 'Assembly / labour (JOD)', '', '', '', q.labor_jod.toFixed(2)]);
+    rows.push(['', '', 'Customer price (JOD)', '', '', '', q.total_jod.toFixed(2)]);
+    rows.push(['', '', `Valid for ${run.shop.valid_days} days`]);
+  }
   rows.push([]);
-  rows.push(['', '', `Approved by the shop owner on ${run.approval?.at ?? '—'}. Prices are estimates until confirmed with each store. No order has been placed.`]);
+  rows.push(['', '', `${run.mode === 'maker' ? 'Approved by the builder' : 'Approved by the shop owner'} on ${run.approval?.at ?? '—'}. Prices are estimates until confirmed with each store. No order has been placed.`]);
   // BOM so Excel opens Arabic text correctly.
   return '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -127,23 +137,29 @@ ul.checks{list-style:none;padding:0;font-size:13px}ul.checks li{margin:0 0 10px}
 footer{margin-top:28px;font-size:11px;color:#868e96;line-height:1.7}
 @media print{body{background:#fff}.page{border:0;margin:0}}
 </style></head><body><div class="page">
-<div class="muted">Albayraq · البيرق — عرض سعر وتصميم هندسي</div>
+<div class="muted">${run.shop?.shop_name ? `<b style="color:#18070e;font-size:15px">${escapeHtml(run.shop.shop_name)}</b>${run.shop.shop_phone ? ` · <span dir="ltr">${escapeHtml(run.shop.shop_phone)}</span>` : ''} · ` : ''}Albayraq · البيرق — ${run.mode === 'maker' ? 'قائمة مشروع ودليل تجميع' : 'عرض سعر وتصميم هندسي'}</div>
 <h1>${escapeHtml(run.robot_name)}</h1>
-<div class="muted">رقم العرض ${escapeHtml(run.id.slice(0, 8).toUpperCase())} · ${escapeHtml(new Date(run.created_at).toLocaleDateString('en-GB'))}</div>
-<h2>طلب الزبون</h2><div class="request">${escapeHtml(run.messages.filter((m) => m.from === 'owner').map((m) => m.text).join(' — '))}</div>
+<div class="muted">${run.mode === 'maker' ? 'رقم القائمة' : 'رقم العرض'} ${escapeHtml(run.id.slice(0, 8).toUpperCase())} · ${escapeHtml(new Date(run.created_at).toLocaleDateString('en-GB'))}${run.mode === 'shop' && run.shop?.customer_name ? ` · الزبون: <b>${escapeHtml(run.shop.customer_name)}</b>` : ''}${run.mode === 'shop' && run.shop ? ` · صالح لمدة ${run.shop.valid_days} أيام` : ''}</div>
+<h2>${run.mode === 'maker' ? 'الطلب' : 'طلب الزبون'}</h2><div class="request">${escapeHtml(run.messages.filter((m) => m.from === 'owner').map((m) => m.text).join(' — '))}</div>
 <h2>قائمة القطع</h2>
 <table><thead><tr><th>#</th><th>القطعة</th><th>الكمية</th><th>سعر الوحدة (د.أ)</th><th>المجموع (د.أ)</th><th>المتجر</th></tr></thead><tbody>${rows}</tbody></table>
 <div class="totals"><div>المجموع<b class="${over ? 'over' : 'ok'}">${run.totals.parts_jod.toFixed(2)} د.أ</b></div><div>الميزانية<b>${(run.budget_jod ?? 0).toFixed(2)} د.أ</b></div><div>${over ? 'الزيادة' : 'المتبقي'}<b class="${over ? 'over' : 'ok'}">${Math.abs(run.totals.headroom_jod).toFixed(2)} د.أ</b></div></div>
+${(() => {
+  if (run.mode !== 'shop' || !run.shop || !(run.shop.labor_jod || run.shop.margin_pct)) return '';
+  const q = customerQuote(run);
+  return `<h2>السعر للزبون</h2><table><tbody><tr><td>القطع</td><td class="num">${q.parts_jod.toFixed(2)} د.أ</td></tr><tr><td>هامش المحل (${run.shop.margin_pct}%)</td><td class="num">${q.margin_jod.toFixed(2)} د.أ</td></tr><tr><td>التركيب والبرمجة</td><td class="num">${q.labor_jod.toFixed(2)} د.أ</td></tr><tr><td><b>السعر النهائي للزبون</b></td><td class="num"><b style="font-size:18px">${q.total_jod.toFixed(2)} د.أ</b></td></tr></tbody></table>`;
+})()}
 <p class="muted">${run.totals.live_priced} أسعار مباشرة من متاجر محلية · ${run.totals.estimated} تقديرية · ${run.totals.owned} قطع عند الزبون</p>
 <h2>فحوصات التوافق</h2><ul class="checks">${checks}</ul>
 ${run.wiring ? `<h2>التوصيل والكود</h2><p>الكنترولر: <b>${escapeHtml(run.wiring.controller_label)}</b> (منطق ${run.wiring.logic_v} فولت) · ${run.wiring.connections.length} توصيلة · ملف الكود: <b dir="ltr">${escapeHtml(run.code?.filename ?? '—')}</b></p><ul class="muted">${run.wiring.notes.map((n) => `<li dir="ltr">${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
 ${(() => { const svg = robotRenderSvg(run, { width: 1000, height: 620 }); return svg ? `<h2>شكل الروبوت المتوقع</h2><img alt="robot" style="width:100%;border-radius:8px" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">` : ''; })()}
 ${run.mechanical ? `<h2>الهيكل المطبوع</h2><p>صفيحة ${run.mechanical.plate.length_mm} × ${run.mechanical.plate.width_mm} ملم · ${run.mechanical.print.weight_g} غرام ${run.mechanical.print.material} · حوالي ${run.mechanical.print.hours} ساعة طباعة · تكلفة الطباعة التقديرية ${run.mechanical.print.cost_jod.toFixed(2)} د.أ</p><ul class="muted">${run.mechanical.notes_ar.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+${run.build_guide ? `<h2>دليل التجميع</h2><p>الصعوبة: <b>${run.build_guide.difficulty_ar}</b> · الوقت المتوقع: <b>${run.build_guide.hours} ساعة</b></p><p class="muted">الأدوات: ${run.build_guide.tools.map((t) => escapeHtml(t.ar)).join('، ')}</p><ol style="font-size:13px;line-height:1.8">${run.build_guide.steps.map((st) => `<li><b>${escapeHtml(st.title_ar)}</b> — ${escapeHtml(st.detail_ar)}</li>`).join('')}</ol><h2>الأمان</h2><ul style="font-size:13px">${run.build_guide.safety.map((x) => `<li>${escapeHtml(x.ar)}</li>`).join('')}</ul>` : ''}
 <h2>الموافقة</h2>
-<div class="stamp">✓ تمت الموافقة من صاحب المحل · ${escapeHtml(run.approval?.at?.replace('T', ' ').slice(0, 16) ?? '')} UTC</div>
+<div class="stamp">✓ تمت الموافقة ${run.mode === 'maker' ? 'على القائمة' : 'من صاحب المحل'} · ${escapeHtml(run.approval?.at?.replace('T', ' ').slice(0, 16) ?? '')} UTC</div>
 ${run.approval?.note ? `<p>${escapeHtml(run.approval.note)}</p>` : ''}
-<footer>الأسعار تقديرية لحد ما تتأكد مع كل متجر، والأسعار المحلية المباشرة مأخوذة وقت إعداد العرض. ما انعمل أي طلب شراء أو دفع. هذا العرض جهّزه وكيل البيرق الذكي وراجعه ووافق عليه صاحب المحل.<br>
-<span dir="ltr">Prices are estimates until confirmed with each store. No order or payment has been made. Prepared by the Albayraq agent and approved by the shop owner.</span></footer>
+<footer>الأسعار تقديرية لحد ما تتأكد مع كل متجر، والأسعار المحلية المباشرة مأخوذة وقت إعداد العرض. ما انعمل أي طلب شراء أو دفع. ${run.mode === 'maker' ? 'هذه القائمة جهّزها وكيل البيرق الذكي واعتمدها صاحب المشروع.' : 'هذا العرض جهّزه وكيل البيرق الذكي وراجعه ووافق عليه صاحب المحل.'}<br>
+<span dir="ltr">Prices are estimates until confirmed with each store. No order or payment has been made. Prepared by the Albayraq agent and approved by ${run.mode === 'maker' ? 'the builder' : 'the shop owner'}.</span></footer>
 </div></body></html>
 `;
 }
@@ -239,12 +255,13 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
       const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[])
         .map((k) => buildExport(run, k))
         .filter(Boolean) as ExportFile[];
-      const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by the shop owner: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code?.toolchain ? '\nBoard package and libraries: see LIBRARIES.md (Arduino IDE) or open the folder in PlatformIO (platformio.ini).\n' : ''}${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
+      const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by ${run.mode === 'maker' ? 'the builder' : 'the shop owner'}: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code?.toolchain ? '\nBoard package and libraries: see LIBRARIES.md (Arduino IDE) or open the folder in PlatformIO (platformio.ini).\n' : ''}${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
       const files = parts.map((p) => {
         // Arduino IDE wants each sketch inside a folder with the same name.
         if (p.filename.endsWith('.ino')) return { name: `${p.filename.replace(/\.ino$/, '')}/${p.filename}`, data: p.body };
         return { name: p.filename, data: p.body };
       });
+      if (run.build_guide) files.push({ name: 'BUILD_GUIDE.md', data: Buffer.from(guideMarkdown(run.robot_name, run.build_guide), 'utf8') });
       const tc = run.code?.toolchain;
       if (tc) {
         files.push({ name: 'LIBRARIES.md', data: Buffer.from(librariesMarkdown(tc, run.code!.filename), 'utf8') });
@@ -301,7 +318,7 @@ export function verifyPackage(run: AgentRun): VerifyResult {
   }
   const entries = readZip(pkg.body);
   const tc = run.code?.toolchain;
-  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1 + (tc ? 1 + (tc.platformio_ini ? 1 : 0) : 0);
+  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1 + (run.build_guide ? 1 : 0) + (tc ? 1 + (tc.platformio_ini ? 1 : 0) : 0);
   add(pkg.filename, entries.length === expected && entries.every((x) => x.crcOk), `${entries.length}/${expected} files, CRC ${entries.every((x) => x.crcOk) ? 'ok' : 'MISMATCH'}`);
   const byExt = (re: RegExp) => entries.find((x) => re.test(x.name));
 
@@ -337,6 +354,11 @@ export function verifyPackage(run: AgentRun): VerifyResult {
   if (svg && run.wiring) {
     const paths = (svg.data.toString('utf8').match(/<path /g) ?? []).length;
     add(svg.name, paths > 0, `${paths} wires drawn for ${run.wiring.connections.length} connections`);
+  }
+  const guide = entries.find((x) => x.name === 'BUILD_GUIDE.md');
+  if (run.build_guide) {
+    const n = guide ? (guide.data.toString('utf8').match(/^\d+\. \*\*/gm) ?? []).length : 0;
+    add('BUILD_GUIDE.md', n === run.build_guide.steps.length, `${n}/${run.build_guide.steps.length} assembly steps, ${run.build_guide.shopping.length} store groups`);
   }
   const report = byExt(/\.html$/);
   if (report) {

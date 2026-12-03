@@ -17,6 +17,14 @@ import {
   Radar,
   ScanLine,
   Zap,
+  HardHat,
+  CircleHelp,
+  MessageCircle,
+  ShieldAlert,
+  ShoppingCart,
+  Timer,
+  Wrench,
+  Store,
   Box,
   Brain,
   CircleCheck,
@@ -42,7 +50,8 @@ import {
 import { Viewer3D, type ViewerPart } from '@/src/components/agent/Viewer3D';
 import { agentApi, type AgentCheck, type AgentRunView, type AgentStep, type ItemEdit } from '@/src/lib/agentApi';
 import { useLang } from '@/src/lib/i18n';
-import { robotLabel, roleLabel } from '@/src/lib/labels';
+import { ROLE_HELP, robotLabel, roleLabel } from '@/src/lib/labels';
+import { useMode, useShopLink, useShopSettings, type Mode } from '@/src/lib/mode';
 import { cn } from '@/src/lib/utils';
 import type { StoreName } from '@/src/types';
 
@@ -207,6 +216,28 @@ const T = {
   },
 };
 
+// Wording for people building the robot themselves.
+const MAKER: Record<'ar' | 'en', Partial<(typeof T)['ar']>> = {
+  ar: {
+    placeholder: 'احكيلي شو الروبوت اللي ببالك وقديش ميزانيتك',
+    run: 'صمّم روبوتي',
+    note: 'ملاحظة لنفسك (اختياري)',
+    approve: 'اعتمد القائمة',
+    reject: 'مش مناسبة',
+    waiting: 'راجع القائمة واعتمدها',
+    owned: 'عندك',
+  },
+  en: {
+    placeholder: 'Describe the robot you have in mind and your budget',
+    run: 'Design my robot',
+    note: 'A note for yourself (optional)',
+    approve: 'Approve the list',
+    reject: 'Not right',
+    waiting: 'Review and approve the list',
+    owned: 'you own it',
+  },
+};
+
 const EXAMPLES = [
   'بدي روبوت متبع خط بأقل من 60 دينار',
   'بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40',
@@ -215,7 +246,7 @@ const EXAMPLES = [
   'ابني بده ذراع روبوت صغير يمسك اغراض، معنا ميه دينار',
 ];
 
-type TabKey = 'quote' | 'checks' | 'wiring' | 'code' | 'design' | 'steps';
+type TabKey = 'quote' | 'build' | 'checks' | 'wiring' | 'code' | 'design' | 'steps';
 
 const STEP_ICON: Record<AgentStep['step'], typeof Bot> = {
   understand: Brain,
@@ -345,8 +376,10 @@ function LiveSteps({ steps, ar, working }: { steps: AgentStep[]; ar: boolean; wo
 
 export function AgentStudio() {
   const { lang } = useLang();
-  const t = T[lang];
   const ar = lang === 'ar';
+  const homeMode = useMode();
+  const shopSettings = useShopSettings();
+  const shopLink = useShopLink();
   const [message, setMessage] = useState('');
   const [answer, setAnswer] = useState('');
   const [run, setRun] = useState<AgentRunView | null>(null);
@@ -364,6 +397,26 @@ export function AgentStudio() {
   const [shown, setShown] = useState(0);
   const [pendingRun, setPendingRun] = useState<AgentRunView | null>(null);
   const started = useRef(false);
+  const mode: Mode = run?.mode ?? homeMode;
+  const t = { ...T[lang], ...(mode === 'maker' ? MAKER[lang] : {}) } as (typeof T)['ar'];
+
+  // What the agent should know besides the text: who is asking and their profile.
+  function startExtras() {
+    const params = new URLSearchParams(window.location.search);
+    const m: Mode = params.get('mode') === 'maker' || params.get('mode') === 'shop' ? (params.get('mode') as Mode) : homeMode;
+    const exp = params.get('exp');
+    const solder = params.get('solder');
+    return {
+      mode: m,
+      profile: m === 'maker' ? { experience: exp, solder: solder === null ? null : solder === '1' } : null,
+      shop:
+        m === 'shop'
+          ? { shop_name: shopSettings.shop_name, shop_phone: shopSettings.shop_phone, labor_jod: shopSettings.labor_jod, margin_pct: shopSettings.margin_pct, valid_days: shopSettings.valid_days }
+          : shopLink
+            ? { shop_name: shopLink.shop_name, shop_phone: shopLink.shop_phone }
+            : null,
+    };
+  }
 
   useEffect(() => {
     if (started.current) return;
@@ -374,7 +427,7 @@ export function AgentStudio() {
     if (id) agentApi.get(id).then(setRun).catch(() => undefined);
     else if (q) {
       setMessage(q);
-      startLive((onStep) => agentApi.startStream(q, onStep));
+      startLive((onStep) => agentApi.startStream(q, onStep, startExtras()));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -478,7 +531,7 @@ export function AgentStudio() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && message.trim().length >= 3) {
                   e.preventDefault();
-                  startLive((onStep) => agentApi.startStream(message.trim(), onStep));
+                  startLive((onStep) => agentApi.startStream(message.trim(), onStep, startExtras()));
                 }
               }}
               placeholder={t.placeholder}
@@ -496,7 +549,7 @@ export function AgentStudio() {
               <button
                 type="button"
                 disabled={message.trim().length < 3}
-                onClick={() => startLive((onStep) => agentApi.startStream(message.trim(), onStep))}
+                onClick={() => startLive((onStep) => agentApi.startStream(message.trim(), onStep, startExtras()))}
                 className="btn-glow inline-flex items-center gap-2 rounded-xl bg-signal px-5 py-2.5 font-semibold text-signal-ink disabled:opacity-40 cursor-pointer"
               >
                 <Send className="size-4" />
@@ -579,7 +632,7 @@ export function AgentStudio() {
             </div>
             <div className="space-y-4 p-5 sm:p-6">
               <div>
-                <div className="text-xs text-faint">{ar ? 'عرض سعر' : 'Quote'} · <span dir="ltr">#{run.id.slice(0, 6).toUpperCase()}</span></div>
+                <div className="text-xs text-faint">{mode === 'maker' ? (ar ? 'مشروعك' : 'Your project') : ar ? 'عرض سعر' : 'Quote'}{mode === 'shop' && run.shop?.customer_name ? ` · ${run.shop.customer_name}` : ''} · <span dir="ltr">#{run.id.slice(0, 6).toUpperCase()}</span></div>
                 <h1 className="mt-1 text-2xl font-bold">{robotLabel(run.robot_type, lang)}</h1>
                 <StatusPill status={run.status} t={t} />
               </div>
@@ -602,6 +655,21 @@ export function AgentStudio() {
                 </button>
               </div>
               <BudgetBar total={run.totals.parts_jod} budget={run.budget_jod ?? 0} ar={ar} />
+              {mode === 'shop' && run.shop && (run.shop.labor_jod || run.shop.margin_pct) ? (
+                <div className="flex items-center justify-between rounded-xl border border-signal/25 bg-signal/[0.06] px-4 py-2.5 text-sm">
+                  <span className="text-muted">{ar ? 'السعر للزبون' : 'Customer price'}{run.shop.customer_name ? ` · ${run.shop.customer_name}` : ''}</span>
+                  <b className="text-lg tabular-nums text-signal" dir="ltr">{customerTotal(run).toFixed(2)} JD</b>
+                </div>
+              ) : null}
+              {run.build_guide ? (
+                <button type="button" onClick={() => setTab('build')} className="flex w-full flex-wrap items-center gap-2 text-xs text-muted cursor-pointer">
+                  <span className={cn('rounded-full px-2.5 py-1', ['', 'bg-emerald-400/15 text-emerald-200', 'bg-amber-300/15 text-amber-200', 'bg-red-400/15 text-red-200'][run.build_guide.difficulty])}>
+                    {ar ? 'الصعوبة' : 'Difficulty'}: {ar ? run.build_guide.difficulty_ar : run.build_guide.difficulty_en}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1"><Timer className="size-3.5" />~{run.build_guide.hours} {ar ? 'ساعة تجميع' : 'h to build'}</span>
+                  {run.build_guide.solder_parts.length ? <span className="rounded-full bg-white/[0.06] px-2.5 py-1">{run.build_guide.solder_parts.length} {ar ? 'قطع بدها لحام' : 'need soldering'}</span> : <span className="rounded-full bg-white/[0.06] px-2.5 py-1">{ar ? 'بدون لحام' : 'No soldering'}</span>}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -611,8 +679,8 @@ export function AgentStudio() {
               <div className="flex flex-wrap items-center gap-4">
                 <span className="grid size-14 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><CircleCheck className="size-8" /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-lg font-bold">{ar ? 'تمت الموافقة على العرض' : 'Quote approved'}</div>
-                  <div className="text-sm text-muted">{ar ? 'الوكيل جهّز حزمة العرض وفتح كل ملف من جديد وتأكد منه.' : 'The agent built the quote package and re-opened every file to verify it.'}</div>
+                  <div className="text-lg font-bold">{mode === 'maker' ? (ar ? 'القائمة جاهزة، يلا نبني!' : "Your list is ready, let's build!") : ar ? 'تمت الموافقة على العرض' : 'Quote approved'}</div>
+                  <div className="text-sm text-muted">{ar ? 'الوكيل جهّز كل الملفات وفتح كل ملف من جديد وتأكد منه.' : 'The agent built every file and re-opened each one to verify it.'}</div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {run.exports.filter((e) => e.kind === 'package-zip').map((e) => (
@@ -623,8 +691,15 @@ export function AgentStudio() {
                   ))}
                   <a href={agentApi.reportUrl(run.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm text-ink hover:bg-white/[0.05]">
                     <Printer className="size-4" />
-                    {ar ? 'اطبع العرض للزبون' : 'Print for the customer'}
+                    {mode === 'maker' ? (ar ? 'اطبع القائمة والدليل' : 'Print list and guide') : ar ? 'اطبع العرض للزبون' : 'Print for the customer'}
                   </a>
+                  {mode === 'maker' && run.shop?.shop_phone ? (
+                    <a href={whatsappLink(run, ar)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 text-sm font-semibold text-[#0b2e17] hover:brightness-105">
+                      <MessageCircle className="size-4" />
+                      {ar ? `ابعث القائمة لـ ${run.shop.shop_name}` : `Send the list to ${run.shop.shop_name}`}
+                    </a>
+                  ) : null}
+                  {mode === 'maker' ? <CopyButton text={shoppingText(run, ar)} label={ar ? 'انسخ قائمة الشراء' : 'Copy shopping list'} /> : null}
                 </div>
               </div>
               {verification ? (
@@ -658,7 +733,8 @@ export function AgentStudio() {
           <div className="sticky top-16 z-20 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-canvas/85 p-1 backdrop-blur">
             {(
               [
-                ['quote', FileText, t.tabs.quote, null],
+                ['quote', FileText, mode === 'maker' ? (ar ? 'القطع' : 'Parts') : t.tabs.quote, null],
+                ['build', Wrench, ar ? 'دليل التجميع' : 'Build guide', run.build_guide ? run.build_guide.difficulty_ar && (ar ? run.build_guide.difficulty_ar : run.build_guide.difficulty_en) : null],
                 ['checks', ListChecks, t.tabs.checks, fails ? `${fails}✗` : warns ? `${warns}!` : '✓'],
                 ['wiring', Waypoints, t.tabs.wiring, null],
                 ['code', Cpu, t.tabs.code, null],
@@ -682,6 +758,7 @@ export function AgentStudio() {
           <div key={tab} className="fade-up">
           {tab === 'quote' ? (
             <div className="space-y-3">
+              {mode === 'shop' ? <CustomerPricing run={run} ar={ar} onSaved={setRun} /> : null}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-faint">
                 <span>
                   {t.prices}: {run.totals.live_priced} {t.live} · {run.totals.estimated} {t.estimate}
@@ -702,8 +779,14 @@ export function AgentStudio() {
                     <div key={item.id} className={cn('flex flex-wrap items-center gap-3 px-4 py-3', removed && 'opacity-40')}>
                       <RoleBadge role={item.role} />
                       <div className="min-w-[160px] flex-1">
-                        <div className="text-xs text-faint">{roleLabel(item.role, lang)}</div>
+                        <div className="flex items-center gap-1 text-xs text-faint">
+                          {roleLabel(item.role, lang)}
+                          {ROLE_HELP[item.role] && mode === 'shop' ? (
+                            <span title={ROLE_HELP[item.role][lang]} className="cursor-help text-faint/70 hover:text-signal"><CircleHelp className="size-3.5" /></span>
+                          ) : null}
+                        </div>
                         <div className="font-medium" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{item.name}</div>
+                        {mode === 'maker' && ROLE_HELP[item.role] ? <div className="mt-0.5 text-xs leading-relaxed text-muted">{ROLE_HELP[item.role][lang]}</div> : null}
                         {item.added_by_agent ? <div className="mt-0.5 text-[11px] text-violet-300" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{t.agentAdded}: {item.added_by_agent}</div> : null}
                       </div>
                       <div className="text-sm text-muted">× {editing && !item.owned ? (
@@ -753,6 +836,7 @@ export function AgentStudio() {
             </div>
           ) : null}
 
+          {tab === 'build' && run.build_guide ? <BuildTab run={run} ar={ar} onSaved={setRun} /> : null}
           {tab === 'checks' ? (
             <ul className="space-y-2">
               {checks.map((c) => (
@@ -867,6 +951,224 @@ export function AgentStudio() {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function customerTotal(run: AgentRunView): number {
+  const parts = run.totals.parts_jod;
+  const margin = Math.round(parts * ((run.shop?.margin_pct ?? 0) / 100) * 100) / 100;
+  return Math.round((parts + margin + (run.shop?.labor_jod ?? 0)) * 100) / 100;
+}
+
+function shoppingText(run: AgentRunView, ar: boolean): string {
+  const g = run.build_guide;
+  const lines = [`${ar ? 'قائمة قطع' : 'Parts list'}: ${robotLabel(run.robot_type, ar ? 'ar' : 'en')} (#${run.id.slice(0, 6).toUpperCase()})`, ''];
+  if (g) {
+    for (const sg of g.shopping) {
+      lines.push(`— ${sg.label}`);
+      for (const i of sg.items) lines.push(`${i.qty} × ${i.name} (${i.model}) — ${i.line_jod.toFixed(2)} JD`);
+      lines.push('');
+    }
+  }
+  lines.push(`${ar ? 'المجموع' : 'Total'}: ${run.totals.parts_jod.toFixed(2)} JD`);
+  if (g?.solder_parts.length && run.profile?.solder === false) lines.push(ar ? `بدي تلحموا: ${g.solder_parts.join('، ')}` : `Please solder: ${g.solder_parts.join(', ')}`);
+  return lines.join('\n');
+}
+
+function whatsappLink(run: AgentRunView, ar: boolean): string {
+  const phone = (run.shop?.shop_phone ?? '').replace(/[^\d]/g, '');
+  const hello = ar ? 'مرحبا، صممت روبوت على البيرق وبدي هالقطع:' : 'Hi, I designed a robot on Albayraq and would like these parts:';
+  return `https://wa.me/${phone}?text=${encodeURIComponent(`${hello}\n\n${shoppingText(run, ar)}`)}`;
+}
+
+function CustomerPricing({ run, ar, onSaved }: { run: AgentRunView; ar: boolean; onSaved: (r: AgentRunView) => void }) {
+  const locked = run.status !== 'awaiting_approval';
+  const [form, setForm] = useState({
+    customer_name: run.shop?.customer_name ?? '',
+    labor_jod: run.shop?.labor_jod ?? 0,
+    margin_pct: run.shop?.margin_pct ?? 0,
+    valid_days: run.shop?.valid_days ?? 7,
+  });
+  const [saved, setSaved] = useState(true);
+  const save = () => {
+    if (saved || locked) return;
+    agentApi.updateShop(run.id, form).then((r) => {
+      onSaved(r);
+      setSaved(true);
+    }).catch(() => undefined);
+  };
+  const parts = run.totals.parts_jod;
+  const margin = Math.round(parts * (form.margin_pct / 100) * 100) / 100;
+  const total = Math.round((parts + margin + form.labor_jod) * 100) / 100;
+  const field = (key: keyof typeof form, label: string, type: 'text' | 'number', suffix?: string) => (
+    <label className="min-w-0 space-y-1">
+      <span className="text-[11px] text-faint">{label}</span>
+      <div className="flex items-center gap-1 rounded-lg border border-white/12 bg-canvas px-2.5 focus-within:border-signal">
+        <input
+          type={type}
+          min={0}
+          disabled={locked}
+          dir={type === 'text' ? 'auto' : 'ltr'}
+          value={String(form[key])}
+          onChange={(e) => {
+            setForm((f) => ({ ...f, [key]: type === 'number' ? Number(e.target.value) || 0 : e.target.value }));
+            setSaved(false);
+          }}
+          onBlur={save}
+          className="w-full min-w-0 bg-transparent py-2 text-sm text-white focus:outline-none disabled:opacity-60"
+        />
+        {suffix ? <span className="text-xs text-faint">{suffix}</span> : null}
+      </div>
+    </label>
+  );
+  return (
+    <div className="glass-card rounded-2xl p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Store className="size-4 text-signal" />
+          {ar ? 'تفاصيل العرض للزبون' : 'Customer quote details'}
+        </div>
+        <div className="text-sm">
+          <span className="text-faint">{ar ? 'السعر للزبون' : 'Customer price'}: </span>
+          <b className="tabular-nums text-signal" dir="ltr">{total.toFixed(2)} JD</b>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {field('customer_name', ar ? 'اسم الزبون' : 'Customer name', 'text')}
+        {field('labor_jod', ar ? 'أجرة التركيب' : 'Assembly fee', 'number', 'JD')}
+        {field('margin_pct', ar ? 'هامش الربح' : 'Margin', 'number', '%')}
+        {field('valid_days', ar ? 'صلاحية العرض' : 'Valid for', 'number', ar ? 'يوم' : 'days')}
+      </div>
+      <p className="mt-2 text-[11px] text-faint">
+        {ar ? `القطع ${parts.toFixed(2)} + هامش ${margin.toFixed(2)} + تركيب ${form.labor_jod.toFixed(2)}. بتطلع على العرض المطبوع وملف CSV.` : `Parts ${parts.toFixed(2)} + margin ${margin.toFixed(2)} + assembly ${form.labor_jod.toFixed(2)}. Shown on the printed quote and the CSV.`}
+        {!saved ? (ar ? ' (بينحفظ لما تطلع من الخانة)' : ' (saves when you leave the field)') : ''}
+      </p>
+    </div>
+  );
+}
+
+function BuildTab({ run, ar, onSaved }: { run: AgentRunView; ar: boolean; onSaved: (r: AgentRunView) => void }) {
+  const g = run.build_guide!;
+  const storageKey = `albayraq-build-${run.id}`;
+  const [done, setDone] = useState<number[]>(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as number[];
+    } catch {
+      return [];
+    }
+  });
+  const [busy, setBusy] = useState(false);
+  const toggle = (i: number) => {
+    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
+    setDone(next);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+  const profile = run.profile ?? { experience: null, solder: null, age: null };
+  const setProfile = (patch: { experience?: string; solder?: boolean }) => {
+    setBusy(true);
+    agentApi.updateProfile(run.id, patch).then(onSaved).catch(() => undefined).finally(() => setBusy(false));
+  };
+  const pct = Math.round((done.length / g.steps.length) * 100);
+  const chip = (active: boolean) => cn('rounded-full border px-3 py-1 text-xs transition-colors cursor-pointer disabled:opacity-50', active ? 'border-signal bg-signal/15 text-signal' : 'border-white/12 text-muted hover:text-ink');
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+      <div className="space-y-4">
+        <div className="glass-card rounded-2xl p-4">
+          <div className="mb-2 flex items-center justify-between text-sm">
+            <span className="font-semibold">{ar ? 'تقدّمك بالتجميع' : 'Your build progress'}</span>
+            <span className="tabular-nums text-signal">{done.length}/{g.steps.length}</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-white/[0.08]">
+            <div className="h-full rounded-full bg-gradient-to-l from-signal to-emerald-300 transition-all duration-500" style={{ width: `${pct}%` }} />
+          </div>
+          {pct === 100 ? <div className="pop-in mt-3 text-center text-sm font-semibold text-emerald-200">{ar ? '🎉 مبروك! روبوتك جاهز' : '🎉 Congratulations, your robot is built!'}</div> : null}
+        </div>
+        <ol className="space-y-2">
+          {g.steps.map((st, i) => {
+            const isDone = done.includes(i);
+            return (
+              <li key={i} className={cn('glass-card flex gap-3 rounded-2xl p-4 transition-opacity', isDone && 'opacity-60')}>
+                <button
+                  type="button"
+                  onClick={() => toggle(i)}
+                  aria-label={ar ? 'خلصت' : 'Done'}
+                  className={cn('grid size-8 shrink-0 place-items-center rounded-full border text-sm font-bold transition-colors cursor-pointer', isDone ? 'border-emerald-300 bg-emerald-400/20 text-emerald-200' : 'border-white/20 text-muted hover:border-signal hover:text-signal')}
+                >
+                  {isDone ? '✓' : i + 1}
+                </button>
+                <div className="min-w-0">
+                  <div className={cn('flex flex-wrap items-center gap-2 font-semibold', isDone && 'line-through')}>
+                    {ar ? st.title_ar : st.title_en}
+                    {st.solder ? <span className="rounded-full bg-amber-300/15 px-2 py-0.5 text-[10px] font-normal text-amber-200">{ar ? 'لحام' : 'soldering'}</span> : null}
+                  </div>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{ar ? st.detail_ar : st.detail_en}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <div className="space-y-4">
+        <div className="glass-card space-y-3 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <HardHat className="size-4 text-signal" />
+            {ar ? 'على قدّك' : 'Tailored to you'}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-faint">{ar ? 'خبرتك:' : 'Experience:'}</span>
+            {(['beginner', 'some', 'pro'] as const).map((e) => (
+              <button key={e} type="button" disabled={busy || run.status !== 'awaiting_approval'} onClick={() => setProfile({ experience: e })} className={chip(profile.experience === e)}>
+                {ar ? { beginner: 'أول مرة', some: 'عندي خبرة', pro: 'محترف' }[e] : { beginner: 'First time', some: 'Some', pro: 'Pro' }[e]}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-faint">{ar ? 'كاوية لحام؟' : 'Soldering iron?'}</span>
+            <button type="button" disabled={busy || run.status !== 'awaiting_approval'} onClick={() => setProfile({ solder: true })} className={chip(profile.solder === true)}>{ar ? 'آه' : 'Yes'}</button>
+            <button type="button" disabled={busy || run.status !== 'awaiting_approval'} onClick={() => setProfile({ solder: false })} className={chip(profile.solder === false)}>{ar ? 'لا' : 'No'}</button>
+            {busy ? <Loader2 className="size-3.5 animate-spin text-signal" /> : null}
+          </div>
+          {g.adapted.length ? (
+            <ul className="space-y-1 text-xs leading-relaxed text-violet-200">
+              {g.adapted.map((a, i) => <li key={i}>• {ar ? a.ar : a.en}</li>)}
+            </ul>
+          ) : null}
+        </div>
+        <div className="glass-card space-y-2 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold"><Wrench className="size-4 text-signal" />{ar ? 'الأدوات اللي بتلزمك' : 'Tools you need'}</div>
+          <ul className="space-y-1.5 text-sm text-muted">
+            {g.tools.map((tl, i) => <li key={i} className="flex gap-2"><span className="text-signal">•</span>{ar ? tl.ar : tl.en}</li>)}
+          </ul>
+        </div>
+        <div className="glass-card space-y-2 rounded-2xl border-amber-300/20 p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold text-amber-200"><ShieldAlert className="size-4" />{ar ? 'أمان' : 'Safety'}</div>
+          <ul className="space-y-1.5 text-sm text-muted">
+            {g.safety.map((x, i) => <li key={i} className="flex gap-2"><span className="text-amber-300">!</span>{ar ? x.ar : x.en}</li>)}
+          </ul>
+        </div>
+        <div className="glass-card space-y-3 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold"><ShoppingCart className="size-4 text-signal" />{ar ? 'وين تشتري' : 'Where to buy'}</div>
+          {g.shopping.map((sg) => (
+            <div key={sg.store} className="space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-ink">{sg.label}</span>
+                <span className="tabular-nums text-signal" dir="ltr">{sg.total_jod.toFixed(2)} JD</span>
+              </div>
+              {sg.items.map((i) => (
+                <div key={i.model} className="flex items-center justify-between gap-2 text-xs text-muted">
+                  <span className="min-w-0 truncate" dir="ltr">{i.qty} × {i.name}</span>
+                  {i.url ? <a href={i.url} target="_blank" rel="noreferrer" className="shrink-0 text-signal"><ExternalLink className="size-3.5" /></a> : null}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

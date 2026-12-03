@@ -6,6 +6,7 @@
 // Every decision is written to a trace so the shop owner (and the judges) can
 // see what the agent decided, based on what, and which tool returned what.
 
+import { buildGuide, mergeProfile, profileFromText, EMPTY_PROFILE, type BuildGuide, type BuilderProfile, type Mode } from './buildguide.ts';
 import crypto from 'node:crypto';
 import { catalogForRole, planParts, round, upgradeOrderFor } from '../src/lib/planner.ts';
 import {
@@ -80,6 +81,45 @@ export interface AgentRun {
   summary_ar: string;
   summary_en: string;
   approval: { decision: 'approved' | 'rejected'; at: string; note: string } | null;
+  /** shop: the owner quotes a customer. maker: someone building it themselves. */
+  mode: Mode;
+  profile: BuilderProfile;
+  shop: ShopInfo | null;
+  build_guide: BuildGuide | null;
+}
+
+export interface ShopInfo {
+  shop_name: string;
+  shop_phone: string;
+  customer_name: string;
+  labor_jod: number;
+  margin_pct: number;
+  valid_days: number;
+}
+
+export function customerQuote(run: AgentRun) {
+  const parts = run.totals.parts_jod;
+  const margin = Math.round(parts * ((run.shop?.margin_pct ?? 0) / 100) * 100) / 100;
+  const labor = Math.round((run.shop?.labor_jod ?? 0) * 100) / 100;
+  return { parts_jod: parts, margin_jod: margin, labor_jod: labor, total_jod: Math.round((parts + margin + labor) * 100) / 100 };
+}
+
+function cleanShop(input: Partial<ShopInfo> | null | undefined, base: ShopInfo | null): ShopInfo | null {
+  if (!input && !base) return null;
+  const num = (v: unknown, d: number, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : d;
+  };
+  const str = (v: unknown, d: string, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : d);
+  const b = base ?? { shop_name: '', shop_phone: '', customer_name: '', labor_jod: 0, margin_pct: 0, valid_days: 7 };
+  return {
+    shop_name: str(input?.shop_name, b.shop_name, 80),
+    shop_phone: str(input?.shop_phone, b.shop_phone, 20).replace(/[^\d+]/g, ''),
+    customer_name: str(input?.customer_name, b.customer_name, 80),
+    labor_jod: num(input?.labor_jod, b.labor_jod, 1000),
+    margin_pct: num(input?.margin_pct, b.margin_pct, 200),
+    valid_days: Math.round(num(input?.valid_days, b.valid_days, 90)) || 7,
+  };
 }
 
 const runs = new Map<string, AgentRun>();
@@ -245,7 +285,7 @@ async function geminiUnderstand(text: string): Promise<LlmIntake | null> {
     const { Type } = await import('@google/genai');
     const types = ROBOT_BLUEPRINTS.map((b) => `${b.value} (${b.label})`);
     const prompt = `You are the intake step of a quoting agent used by electronics shops in Jordan.
-A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
+A robotics shop owner (typing a customer's request) or a hobbyist/student/parent typed a robot request, often in Jordanian Arabic. Decide:
 - in_scope: true if the customer wants a robot or a moving/automated electronics project; false for unrelated products (laptops, phones, furniture...).
 - robot_type: the closest archetype from this list, or "custom" for a general two-wheel mobile robot: ${types.join(', ')}.
 - budget_jod: the maximum budget in Jordanian dinars (1 USD = 0.709 JOD), or 0 if no budget is stated. Never invent a budget.
@@ -418,8 +458,8 @@ function summarize(run: AgentRun) {
   const fails = run.checks.filter((c) => c.status === 'fail');
   const warns = run.checks.filter((c) => c.status === 'warn');
   const over = run.totals.parts_jod > (run.budget_jod ?? 0);
-  run.summary_ar = `${robotLabel(run.robot_type, 'ar')}: ${run.items.length} قطعة بمجموع ${run.totals.parts_jod.toFixed(2)} دينار من ميزانية ${run.budget_jod} دينار${over ? ' — أعلى من الميزانية' : ''}. ${run.totals.live_priced ? `${run.totals.live_priced} أسعار مباشرة من المتاجر و${run.totals.estimated} تقديرية.` : 'الأسعار تقديرية على مستوى المتاجر المحلية، مع رابط لكل قطعة.'} الفحوصات: ${run.checks.length - fails.length - warns.length} ناجحة، ${warns.length} تنبيه، ${fails.length} فشل. بانتظار موافقة صاحب المحل قبل أي تصدير.`;
-  run.summary_en = `${run.robot_label}: ${run.items.length} parts, ${run.totals.parts_jod.toFixed(2)} JD of a ${run.budget_jod} JD budget${over ? ' (over budget)' : ''}. ${run.totals.live_priced ? `${run.totals.live_priced} live prices, ${run.totals.estimated} estimates.` : 'Prices are local-store estimates, with a link for each part.'} Checks: ${run.checks.length - fails.length - warns.length} pass, ${warns.length} warnings, ${fails.length} failures. Waiting for the owner's approval before any export.`;
+  run.summary_ar = `${robotLabel(run.robot_type, 'ar')}: ${run.items.length} قطعة بمجموع ${run.totals.parts_jod.toFixed(2)} دينار من ميزانية ${run.budget_jod} دينار${over ? ' — أعلى من الميزانية' : ''}. ${run.totals.live_priced ? `${run.totals.live_priced} أسعار مباشرة من المتاجر و${run.totals.estimated} تقديرية.` : 'الأسعار تقديرية على مستوى المتاجر المحلية، مع رابط لكل قطعة.'} الفحوصات: ${run.checks.length - fails.length - warns.length} ناجحة، ${warns.length} تنبيه، ${fails.length} فشل. ${run.mode === 'maker' ? 'راجع القائمة واعتمدها قبل ما تنزّل الملفات.' : 'بانتظار موافقة صاحب المحل قبل أي تصدير.'}`;
+  run.summary_en = `${run.robot_label}: ${run.items.length} parts, ${run.totals.parts_jod.toFixed(2)} JD of a ${run.budget_jod} JD budget${over ? ' (over budget)' : ''}. ${run.totals.live_priced ? `${run.totals.live_priced} live prices, ${run.totals.estimated} estimates.` : 'Prices are local-store estimates, with a link for each part.'} Checks: ${run.checks.length - fails.length - warns.length} pass, ${warns.length} warnings, ${fails.length} failures. ${run.mode === 'maker' ? 'Review the list and approve it before downloading the files.' : "Waiting for the owner's approval before any export."}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -574,7 +614,7 @@ async function fitBudget(run: AgentRun, robotType: RobotType) {
     title_en: 'Fit the budget with real prices',
     title_ar: 'ضبط القائمة على الميزانية بالأسعار الفعلية',
     decided_en: `${swaps.length ? `Downgraded ${swaps.join('; ')}.` : 'No cheaper compatible part was available.'} ${startTotal.toFixed(2)} → ${run.totals.parts_jod.toFixed(2)} JD.${still ? ' Still over budget: flagged for the owner instead of hiding it.' : ''}`,
-    decided_ar: `${swaps.length ? `نزّلت: ${swaps.join('؛ ')}.` : 'ما في قطعة أرخص متوافقة.'} ${startTotal.toFixed(2)} ← ${run.totals.parts_jod.toFixed(2)} دينار.${still ? ' لسا أعلى من الميزانية: وضّحتها لصاحب المحل بدل ما أخبيها.' : ''}`,
+    decided_ar: `${swaps.length ? `نزّلت: ${swaps.join('؛ ')}.` : 'ما في قطعة أرخص متوافقة.'} ${startTotal.toFixed(2)} ← ${run.totals.parts_jod.toFixed(2)} دينار.${still ? ' لسا أعلى من الميزانية: وضّحتها بدل ما أخبيها.' : ''}`,
     based_on: 'Least critical role first (drive, controller and power keep their capability)',
     tool: 'Store & spec search',
     output: `${run.totals.parts_jod.toFixed(2)} / ${budget} JD`,
@@ -616,6 +656,53 @@ function designOutputs(run: AgentRun) {
     tool: 'Design engine',
     output: `${run.code ? `${run.code.filename} (${run.code.content.split('\n').length} lines), ` : ''}${run.wiring?.connections.length ?? 0} connections${run.mechanical ? `, chassis ${run.mechanical.plate.length_mm}×${run.mechanical.plate.width_mm} mm (${run.mechanical.print.weight_g} g PLA)` : ''}`,
   }, started);
+
+  // Build guide, adapted to whoever will assemble the robot.
+  const gStarted = Date.now();
+  run.build_guide = buildGuide(
+    run.robot_type,
+    run.mechanical?.family ?? null,
+    run.items,
+    run.profile,
+    Boolean(run.mechanical?.printed.length),
+    run.mechanical?.print.hours ?? 0,
+  );
+  const g = run.build_guide;
+  const who = run.profile;
+  const profileText = [
+    who.experience ? `experience: ${who.experience}` : null,
+    who.solder === null ? null : `soldering iron: ${who.solder ? 'yes' : 'no'}`,
+    who.age ? `age: ${who.age}` : null,
+  ].filter(Boolean).join(', ');
+  step(run, {
+    step: 'plan',
+    title_en: 'Build guide for the builder',
+    title_ar: 'دليل التجميع على قد الباني',
+    decided_en: `${g.difficulty_en}, about ${g.hours} h, ${g.steps.length} assembly steps, ${g.solder_parts.length} parts need soldering.${g.adapted.length ? ` ${g.adapted.map((a) => a.en).join(' ')}` : ''}`,
+    decided_ar: `الصعوبة ${g.difficulty_ar}، حوالي ${g.hours} ساعة، ${g.steps.length} خطوات تجميع، و${g.solder_parts.length} قطع بدها لحام.${g.adapted.length ? ` ${g.adapted.map((a) => a.ar).join(' ')}` : ''}`,
+    based_on: `Selected parts${profileText ? `; builder profile (${profileText})` : '; no builder profile given'}`,
+    tool: 'Build-guide planner',
+    output: `${g.shopping.length} store groups, ${g.tools.length} tools, ${g.safety.length} safety notes`,
+  }, gStarted);
+}
+
+export function updateShop(id: string, patch: Partial<ShopInfo>): AgentRun | null {
+  const run = runs.get(id);
+  if (!run) return null;
+  if (run.status === 'approved' || run.status === 'rejected') return run;
+  run.shop = cleanShop(patch, run.shop);
+  run.updated_at = new Date().toISOString();
+  saveRun(run);
+  return run;
+}
+
+export function updateProfile(id: string, patch: Partial<BuilderProfile>): AgentRun | null {
+  const run = runs.get(id);
+  if (!run) return null;
+  run.profile = mergeProfile(run.profile, patch);
+  if (run.items.length && run.status === 'awaiting_approval') designOutputs(run);
+  saveRun(run);
+  return run;
 }
 
 // ---------------------------------------------------------------------------
@@ -629,6 +716,9 @@ export interface StartOptions {
   robot_type?: RobotType | null;
   stores?: StoreName[];
   owned_parts?: OwnedPart[];
+  mode?: Mode;
+  profile?: Partial<BuilderProfile> | null;
+  shop?: Partial<ShopInfo> | null;
 }
 
 function emptyRun(message: string, stores: StoreName[]): AgentRun {
@@ -664,6 +754,10 @@ function emptyRun(message: string, stores: StoreName[]): AgentRun {
     summary_ar: '',
     summary_en: '',
     approval: null,
+    mode: 'shop',
+    profile: { ...EMPTY_PROFILE },
+    shop: null,
+    build_guide: null,
   };
 }
 
@@ -748,7 +842,7 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
     step(run, {
       step: 'approval',
       title_en: 'Ask the owner before searching',
-      title_ar: 'سؤال صاحب المحل قبل البحث',
+      title_ar: `سؤال ${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'} قبل البحث`,
       decided_en: `Missing: ${u.missing.join(' and ')}. Stopped and asked instead of guessing.`,
       decided_ar: `ناقص: ${u.missing.map((m) => (m === 'budget' ? 'الميزانية' : 'نوع الروبوت')).join(' و')}. وقفت وسألت بدل ما أخمّن.`,
       based_on: 'Rule: never search or quote without a robot type and a budget ceiling',
@@ -870,9 +964,9 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
   step(run, {
     step: 'approval',
     title_en: 'Waiting for the owner',
-    title_ar: 'بانتظار موافقة صاحب المحل',
-    decided_en: 'Nothing is final and no file is exported until the owner approves, edits or rejects.',
-    decided_ar: 'ما في إشي نهائي ولا ملف بيتصدّر قبل ما صاحب المحل يوافق أو يعدّل أو يرفض.',
+    title_ar: `بانتظار موافقة ${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'}`,
+    decided_en: `Nothing is final and no file is exported until ${run.mode === 'maker' ? 'the builder' : 'the owner'} approves, edits or rejects.`,
+    decided_ar: `ما في إشي نهائي ولا ملف بيتصدّر قبل ما ${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'} يوافق أو يعدّل أو يرفض.`,
     based_on: 'Human approval point',
     tool: null,
     output: run.summary_en,
@@ -885,6 +979,9 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
 export async function startRun(options: StartOptions): Promise<AgentRun> {
   const stores = options.stores?.length ? options.stores : DEFAULT_AGENT_STORES;
   const run = emptyRun(options.message, stores);
+  run.mode = options.mode === 'maker' ? 'maker' : 'shop';
+  run.profile = mergeProfile(profileFromText(options.message), options.profile);
+  run.shop = cleanShop(options.shop, null);
   if (options.onStep) listeners.set(run.id, options.onStep);
   try {
     return await execute(run, { budget_jod: options.budget_jod, robot_type: options.robot_type, owned_parts: options.owned_parts });
@@ -967,9 +1064,9 @@ export async function editRun(id: string, edits: ItemEdit[]): Promise<AgentRun |
   step(run, {
     step: 'edit',
     title_en: 'Owner edited the list',
-    title_ar: 'صاحب المحل عدّل القائمة',
+    title_ar: `${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'} عدّل القائمة`,
     decided_en: `${log.join('; ') || 'no change'}. Re-ran every check; nothing is auto-swapped after an owner edit.`,
-    decided_ar: `${log.join('؛ ') || 'بدون تغيير'}. أعدت كل الفحوصات؛ ما بغيّر إشي تلقائياً بعد تعديل صاحب المحل.`,
+    decided_ar: `${log.join('؛ ') || 'بدون تغيير'}. أعدت كل الفحوصات؛ ما بغيّر إشي تلقائياً بعد تعديل ${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'}.`,
     based_on: 'Owner edit on the approval screen',
     tool: 'Compatibility engine',
     output: `Total ${run.totals.parts_jod.toFixed(2)} JD`,
@@ -986,7 +1083,7 @@ export function decideRun(id: string, decision: 'approved' | 'rejected', note = 
   step(run, {
     step: 'approval',
     title_en: decision === 'approved' ? 'Owner approved' : 'Owner rejected',
-    title_ar: decision === 'approved' ? 'صاحب المحل وافق' : 'صاحب المحل رفض',
+    title_ar: `${run.mode === 'maker' ? 'صاحب المشروع' : 'صاحب المحل'} ${decision === 'approved' ? 'وافق' : 'رفض'}`,
     decided_en: decision === 'approved' ? 'Export unlocked. Prices remain estimates until confirmed with the store.' : 'Quote closed. No files exported.',
     decided_ar: decision === 'approved' ? 'انفتح التصدير. الأسعار بتضل تقديرية لحد ما تتأكد مع المتجر.' : 'انسكّر العرض. ما انصدّر أي ملف.',
     based_on: note || 'Owner decision',
