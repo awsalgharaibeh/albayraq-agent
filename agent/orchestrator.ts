@@ -124,12 +124,33 @@ function geminiKey(): string | null {
 export const LLM_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 /**
- * Google issues two key kinds: Gemini API keys ("AIza…") and Vertex AI express
- * keys ("AQ.…"). The same SDK serves both; express keys need vertexai: true.
+ * Google keys come as "AIza…" (Gemini API) or "AQ.…". AI Studio now issues
+ * "AQ." keys for the Gemini API too, while Vertex AI express keys share the
+ * prefix. Try the Gemini API first, then Vertex, and remember what worked.
  */
+let keyMode: 'gemini' | 'vertex' | null = null;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function geminiClient(GoogleGenAI: any, key: string) {
-  return key.startsWith('AQ.') ? new GoogleGenAI({ vertexai: true, apiKey: key }) : new GoogleGenAI({ apiKey: key });
+function geminiClient(GoogleGenAI: any, key: string, mode: 'gemini' | 'vertex' = keyMode ?? 'gemini') {
+  return mode === 'vertex' ? new GoogleGenAI({ vertexai: true, apiKey: key }) : new GoogleGenAI({ apiKey: key });
+}
+
+/** Run a Gemini call, falling back to the Vertex endpoint for "AQ." keys. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function withGemini<T>(key: string, fn: (ai: any) => Promise<T>): Promise<T> {
+  const { GoogleGenAI } = await import('@google/genai');
+  const modes: Array<'gemini' | 'vertex'> = keyMode ? [keyMode] : key.startsWith('AQ.') ? ['gemini', 'vertex'] : ['gemini'];
+  let lastErr: unknown = null;
+  for (const mode of modes) {
+    try {
+      const result = await fn(geminiClient(GoogleGenAI, key, mode));
+      keyMode = mode;
+      return result;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
 
 let lastLlmError: string | null = null;
@@ -137,15 +158,13 @@ let lastLlmError: string | null = null;
 /** Diagnostic: one tiny call to the LLM, reporting success without exposing the key. */
 export async function llmHealth(): Promise<{ configured: boolean; key_kind: string | null; model: string; ok: boolean; ms: number; error: string | null; last_error: string | null }> {
   const key = geminiKey();
-  const kind = key ? (key.startsWith('AQ.') ? 'vertex-express' : 'gemini-api') : null;
+  const kind = key ? (key.startsWith('AQ.') ? 'AQ-key' : 'AIza-key') : null;
   if (!key) return { configured: false, key_kind: null, model: LLM_MODEL, ok: false, ms: 0, error: 'GEMINI_API_KEY not set', last_error: lastLlmError };
   const started = Date.now();
   try {
-    const { GoogleGenAI } = await import('@google/genai');
-    const ai = geminiClient(GoogleGenAI, key);
-    const r = await ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } });
+    const r = await withGemini(key, (ai) => ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }));
     const text = String(r?.text ?? '').trim().toLowerCase();
-    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
+    return { configured: true, key_kind: `${kind} via ${keyMode ?? '?'}`, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
   } catch (err) {
     return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 300), last_error: lastLlmError };
   }
@@ -171,8 +190,7 @@ async function geminiUnderstand(text: string): Promise<LlmIntake | null> {
   if (!key) return null;
   try {
     // Loaded lazily so the agent (and its tests) run without the SDK or a key.
-    const { GoogleGenAI, Type } = await import('@google/genai');
-    const ai = geminiClient(GoogleGenAI, key);
+    const { Type } = await import('@google/genai');
     const types = ROBOT_BLUEPRINTS.map((b) => `${b.value} (${b.label})`);
     const prompt = `You are the intake step of a quoting agent used by electronics shops in Jordan.
 A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
@@ -185,7 +203,7 @@ A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
 Examples: "بدي روبوت متبع خط بأقل من 60 دينار" -> line_follower, 60. "بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40" -> rc_car, 40, bluetooth. "روبوت بيبعد عن الحيطان لمشروع تخرج" -> obstacle_avoider, 0. "robot that waters plants, 70 JD" -> custom, 70, extra_roles [pump].
 Request: """${text.slice(0, 800)}"""`;
     const response = await Promise.race([
-      ai.models.generateContent({
+      withGemini(key, (ai) => ai.models.generateContent({
         model: LLM_MODEL,
         contents: prompt,
         config: {
@@ -206,7 +224,7 @@ Request: """${text.slice(0, 800)}"""`;
             required: ['in_scope', 'robot_type', 'budget_jod', 'extra_roles', 'bluetooth', 'reasoning'],
           },
         },
-      }),
+      })),
       new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 9000)),
     ]);
     if (!response || !('text' in response) || !response.text) return null;
