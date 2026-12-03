@@ -140,17 +140,17 @@ function geminiClient(GoogleGenAI: any, key: string, mode: 'gemini' | 'vertex' =
 async function withGemini<T>(key: string, fn: (ai: any) => Promise<T>): Promise<T> {
   const { GoogleGenAI } = await import('@google/genai');
   const modes: Array<'gemini' | 'vertex'> = keyMode ? [keyMode] : key.startsWith('AQ.') ? ['gemini', 'vertex'] : ['gemini'];
-  let lastErr: unknown = null;
+  const errors: string[] = [];
   for (const mode of modes) {
     try {
       const result = await fn(geminiClient(GoogleGenAI, key, mode));
       keyMode = mode;
       return result;
     } catch (err) {
-      lastErr = err;
+      errors.push(`[${mode}] ${(err instanceof Error ? err.message : String(err)).slice(0, 260)}`);
     }
   }
-  throw lastErr;
+  throw new Error(errors.join(' || '));
 }
 
 let lastLlmError: string | null = null;
@@ -166,7 +166,7 @@ export async function llmHealth(): Promise<{ configured: boolean; key_kind: stri
     const text = String(r?.text ?? '').trim().toLowerCase();
     return { configured: true, key_kind: `${kind} via ${keyMode ?? '?'}`, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
   } catch (err) {
-    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 300), last_error: lastLlmError };
+    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 700), last_error: lastLlmError };
   }
 }
 const EXTRA_ROLE_OPTIONS = ['pump', 'servo', 'camera', 'gripper', 'flame_sensor', 'distance_sensor', 'line_sensor', 'imu', 'telemetry', 'encoders'];
