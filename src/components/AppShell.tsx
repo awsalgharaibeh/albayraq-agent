@@ -1,0 +1,42 @@
+import type { ReactNode } from 'react';
+import { Globe, Plus } from 'lucide-react';
+import { Logo } from '@/src/components/brand/Logo';
+import { useDocumentLanguage, useLang } from '@/src/lib/i18n';
+
+export function AppShell({ onNavigate, children, showNew = true }: { onNavigate: (path: string) => void; children: ReactNode; showNew?: boolean }) {
+  const { lang, setLang } = useLang();
+  useDocumentLanguage(lang);
+  const ar = lang === 'ar';
+  return (
+    <div className="min-h-dvh bg-canvas text-ink" dir={ar ? 'rtl' : 'ltr'}>
+      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-canvas/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <button type="button" onClick={() => onNavigate('/')} className="cursor-pointer" aria-label={ar ? 'الرئيسية' : 'Home'}>
+            <Logo />
+          </button>
+          <div className="flex items-center gap-2">
+            {showNew ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('/agent')}
+                className="inline-flex items-center gap-1.5 rounded-md bg-signal px-3.5 py-2 text-sm font-semibold text-signal-ink hover:brightness-105 cursor-pointer"
+              >
+                <Plus className="size-4" />
+                {ar ? 'طلب جديد' : 'New request'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setLang(ar ? 'en' : 'ar')}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-2 text-sm text-muted hover:text-ink cursor-pointer"
+            >
+              <Globe className="size-4" />
+              {ar ? 'English' : 'عربي'}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+    </div>
+  );
+}
