@@ -23,6 +23,7 @@ import { planParts, round } from './src/lib/planner.ts';
 import {
   answerRun,
   decideRun,
+  intakePreview,
   llmHealth,
   editRun,
   getDesign,
@@ -1519,6 +1520,13 @@ async function startServer() {
   // Diagnostic: is the LLM reachable with the configured key? (never returns the key)
   app.get('/api/v1/tools/llm-check', async (_req, res) => {
     res.json(await llmHealth());
+  });
+
+  // Diagnostic: how the agent understands a request, rules vs LLM (no run created).
+  app.get('/api/v1/tools/understand', async (req, res) => {
+    const q = String(req.query.q ?? '').trim().slice(0, 500);
+    if (!q) return res.status(400).json({ detail: 'q is required' });
+    res.json(await intakePreview(q));
   });
 
   // Diagnostic: is the Mouser key accepted? (never returns the key)

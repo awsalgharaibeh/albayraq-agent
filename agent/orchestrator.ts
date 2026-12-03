@@ -181,6 +181,20 @@ async function withGemini<T>(key: string, fn: (ai: any, model: string) => Promis
 
 let lastLlmError: string | null = null;
 
+/** Diagnostic: how the rules and the LLM each read a request (no run is created). */
+export async function intakePreview(text: string) {
+  const started = Date.now();
+  const rules = understandRequest(text);
+  const llm = await geminiUnderstand(text);
+  return {
+    rules: { robot_type: rules.robot_type, budget_jod: rules.budget_jod, extra_roles: rules.extra_roles, out_of_scope: rules.out_of_scope, missing: rules.missing },
+    llm,
+    model: llm ? activeModel : null,
+    llm_error: llm ? null : lastLlmError,
+    ms: Date.now() - started,
+  };
+}
+
 /** Diagnostic: one tiny call to the LLM, reporting success without exposing the key. */
 export async function llmHealth(): Promise<{ configured: boolean; key_kind: string | null; model: string; ok: boolean; ms: number; error: string | null; last_error: string | null }> {
   const key = geminiKey();
