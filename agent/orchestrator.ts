@@ -121,7 +121,25 @@ function geminiKey(): string | null {
   return key && key !== 'MY_GEMINI_API_KEY' && key.trim().length >= 10 ? key : null;
 }
 
-export const LLM_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+// Preferred model first; Google retires model names for new accounts, so the
+// agent walks this list once and remembers the first one that answers.
+const MODEL_CANDIDATES = [
+  ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash',
+];
+let activeModel: string | null = null;
+export let LLM_MODEL = MODEL_CANDIDATES[0];
+
+/** Generation config that suits the model family (Gemini 3 has no thinking budget). */
+function modelConfig(model: string): Record<string, unknown> {
+  return model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {};
+}
+
+const modelGone = (msg: string) => /no longer available|not found|is not supported|404/i.test(msg);
 
 /**
  * Google keys come as "AIza…" (Gemini API) or "AQ.…". AI Studio now issues
@@ -135,19 +153,27 @@ function geminiClient(GoogleGenAI: any, key: string, mode: 'gemini' | 'vertex' =
   return mode === 'vertex' ? new GoogleGenAI({ vertexai: true, apiKey: key }) : new GoogleGenAI({ apiKey: key });
 }
 
-/** Run a Gemini call, falling back to the Vertex endpoint for "AQ." keys. */
+/** Run a Gemini call across key routes and models until one answers. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function withGemini<T>(key: string, fn: (ai: any) => Promise<T>): Promise<T> {
+async function withGemini<T>(key: string, fn: (ai: any, model: string) => Promise<T>): Promise<T> {
   const { GoogleGenAI } = await import('@google/genai');
   const modes: Array<'gemini' | 'vertex'> = keyMode ? [keyMode] : key.startsWith('AQ.') ? ['gemini', 'vertex'] : ['gemini'];
+  const models = activeModel ? [activeModel] : MODEL_CANDIDATES;
   const errors: string[] = [];
   for (const mode of modes) {
-    try {
-      const result = await fn(geminiClient(GoogleGenAI, key, mode));
-      keyMode = mode;
-      return result;
-    } catch (err) {
-      errors.push(`[${mode}] ${(err instanceof Error ? err.message : String(err)).slice(0, 260)}`);
+    const ai = geminiClient(GoogleGenAI, key, mode);
+    for (const model of models) {
+      try {
+        const result = await fn(ai, model);
+        keyMode = mode;
+        activeModel = model;
+        LLM_MODEL = model;
+        return result;
+      } catch (err) {
+        const msg = (err instanceof Error ? err.message : String(err)).slice(0, 220);
+        errors.push(`[${mode} ${model}] ${msg}`);
+        if (!modelGone(msg)) break; // auth/billing problems: other models won't help on this route
+      }
     }
   }
   throw new Error(errors.join(' || '));
@@ -162,11 +188,11 @@ export async function llmHealth(): Promise<{ configured: boolean; key_kind: stri
   if (!key) return { configured: false, key_kind: null, model: LLM_MODEL, ok: false, ms: 0, error: 'GEMINI_API_KEY not set', last_error: lastLlmError };
   const started = Date.now();
   try {
-    const r = await withGemini<{ text?: string }>(key, (ai) => ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }));
+    const r = await withGemini<{ text?: string }>(key, (ai, model) => ai.models.generateContent({ model, contents: 'Reply with the single word: ok', config: { temperature: 0, ...modelConfig(model) } }));
     const text = String(r?.text ?? '').trim().toLowerCase();
-    return { configured: true, key_kind: `${kind} via ${keyMode ?? '?'}`, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
+    return { configured: true, key_kind: `${kind} via ${keyMode ?? '?'}`, model: activeModel ?? LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
   } catch (err) {
-    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 700), last_error: lastLlmError };
+    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 1500), last_error: lastLlmError };
   }
 }
 const EXTRA_ROLE_OPTIONS = ['pump', 'servo', 'camera', 'gripper', 'flame_sensor', 'distance_sensor', 'line_sensor', 'imu', 'telemetry', 'encoders'];
@@ -203,13 +229,13 @@ A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
 Examples: "بدي روبوت متبع خط بأقل من 60 دينار" -> line_follower, 60. "بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40" -> rc_car, 40, bluetooth. "روبوت بيبعد عن الحيطان لمشروع تخرج" -> obstacle_avoider, 0. "robot that waters plants, 70 JD" -> custom, 70, extra_roles [pump].
 Request: """${text.slice(0, 800)}"""`;
     const response = await Promise.race([
-      withGemini<{ text?: string }>(key, (ai) => ai.models.generateContent({
-        model: LLM_MODEL,
+      withGemini<{ text?: string }>(key, (ai, model) => ai.models.generateContent({
+        model,
         contents: prompt,
         config: {
           temperature: 0,
-          // Intake is a classification task: no thinking tokens, lower cost and latency.
-          thinkingConfig: { thinkingBudget: 0 },
+          // Intake is a classification task: minimal thinking, lower cost and latency.
+          ...modelConfig(model),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -225,7 +251,7 @@ Request: """${text.slice(0, 800)}"""`;
           },
         },
       })),
-      new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 9000)),
+      new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 12000)),
     ]);
     if (!response || !('text' in response) || !response.text) return null;
     const parsed = JSON.parse(response.text) as Record<string, unknown>;
