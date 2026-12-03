@@ -122,6 +122,34 @@ function geminiKey(): string | null {
 }
 
 export const LLM_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+/**
+ * Google issues two key kinds: Gemini API keys ("AIza…") and Vertex AI express
+ * keys ("AQ.…"). The same SDK serves both; express keys need vertexai: true.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function geminiClient(GoogleGenAI: any, key: string) {
+  return key.startsWith('AQ.') ? new GoogleGenAI({ vertexai: true, apiKey: key }) : new GoogleGenAI({ apiKey: key });
+}
+
+let lastLlmError: string | null = null;
+
+/** Diagnostic: one tiny call to the LLM, reporting success without exposing the key. */
+export async function llmHealth(): Promise<{ configured: boolean; key_kind: string | null; model: string; ok: boolean; ms: number; error: string | null; last_error: string | null }> {
+  const key = geminiKey();
+  const kind = key ? (key.startsWith('AQ.') ? 'vertex-express' : 'gemini-api') : null;
+  if (!key) return { configured: false, key_kind: null, model: LLM_MODEL, ok: false, ms: 0, error: 'GEMINI_API_KEY not set', last_error: lastLlmError };
+  const started = Date.now();
+  try {
+    const { GoogleGenAI } = await import('@google/genai');
+    const ai = geminiClient(GoogleGenAI, key);
+    const r = await ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } });
+    const text = String(r?.text ?? '').trim().toLowerCase();
+    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
+  } catch (err) {
+    return { configured: true, key_kind: kind, model: LLM_MODEL, ok: false, ms: Date.now() - started, error: (err instanceof Error ? err.message : String(err)).slice(0, 300), last_error: lastLlmError };
+  }
+}
 const EXTRA_ROLE_OPTIONS = ['pump', 'servo', 'camera', 'gripper', 'flame_sensor', 'distance_sensor', 'line_sensor', 'imu', 'telemetry', 'encoders'];
 
 interface LlmIntake {
@@ -144,7 +172,7 @@ async function geminiUnderstand(text: string): Promise<LlmIntake | null> {
   try {
     // Loaded lazily so the agent (and its tests) run without the SDK or a key.
     const { GoogleGenAI, Type } = await import('@google/genai');
-    const ai = new GoogleGenAI({ apiKey: key });
+    const ai = geminiClient(GoogleGenAI, key);
     const types = ROBOT_BLUEPRINTS.map((b) => `${b.value} (${b.label})`);
     const prompt = `You are the intake step of a quoting agent used by electronics shops in Jordan.
 A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
@@ -192,7 +220,8 @@ Request: """${text.slice(0, 800)}"""`;
       bluetooth: Boolean(parsed.bluetooth),
       reasoning: String(parsed.reasoning ?? '').slice(0, 300),
     };
-  } catch {
+  } catch (err) {
+    lastLlmError = (err instanceof Error ? err.message : String(err)).slice(0, 300);
     return null;
   }
 }

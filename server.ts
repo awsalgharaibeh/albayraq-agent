@@ -23,6 +23,7 @@ import { planParts, round } from './src/lib/planner.ts';
 import {
   answerRun,
   decideRun,
+  llmHealth,
   editRun,
   getDesign,
   getRun,
@@ -33,7 +34,7 @@ import {
 } from './agent/orchestrator.ts';
 import { EXPORT_KINDS, buildExport, verifyPackage, type ExportKind } from './agent/exporter.ts';
 import { assemblyForViewer } from './agent/mechanical.ts';
-import { DEFAULT_AGENT_STORES, LIVE_STORES, probeStore, searchPart } from './agent/stores.ts';
+import { DEFAULT_AGENT_STORES, LIVE_STORES, mouserEnabled, probeStore, searchMouser, searchPart } from './agent/stores.ts';
 import { understandRequest } from './agent/understand.ts';
 import type {
   BomItem,
@@ -1513,6 +1514,18 @@ async function startServer() {
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${file.filename}"`);
     return res.send(file.body);
+  });
+
+  // Diagnostic: is the LLM reachable with the configured key? (never returns the key)
+  app.get('/api/v1/tools/llm-check', async (_req, res) => {
+    res.json(await llmHealth());
+  });
+
+  // Diagnostic: is the Mouser key accepted? (never returns the key)
+  app.get('/api/v1/tools/mouser-check', async (req, res) => {
+    const q = String(req.query.q ?? 'HC-SR04');
+    const { hits, error } = await searchMouser(q);
+    res.json({ configured: mouserEnabled(), query: q, results: hits.length, first: hits[0] ?? null, error });
   });
 
   // Diagnostic: how each live store's search page looks from this server.
