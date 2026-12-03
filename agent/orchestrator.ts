@@ -162,7 +162,7 @@ export async function llmHealth(): Promise<{ configured: boolean; key_kind: stri
   if (!key) return { configured: false, key_kind: null, model: LLM_MODEL, ok: false, ms: 0, error: 'GEMINI_API_KEY not set', last_error: lastLlmError };
   const started = Date.now();
   try {
-    const r = await withGemini(key, (ai) => ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }));
+    const r = await withGemini<{ text?: string }>(key, (ai) => ai.models.generateContent({ model: LLM_MODEL, contents: 'Reply with the single word: ok', config: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }));
     const text = String(r?.text ?? '').trim().toLowerCase();
     return { configured: true, key_kind: `${kind} via ${keyMode ?? '?'}`, model: LLM_MODEL, ok: text.includes('ok'), ms: Date.now() - started, error: text.includes('ok') ? null : `unexpected reply: ${text.slice(0, 60)}`, last_error: lastLlmError };
   } catch (err) {
@@ -203,7 +203,7 @@ A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
 Examples: "بدي روبوت متبع خط بأقل من 60 دينار" -> line_follower, 60. "بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40" -> rc_car, 40, bluetooth. "روبوت بيبعد عن الحيطان لمشروع تخرج" -> obstacle_avoider, 0. "robot that waters plants, 70 JD" -> custom, 70, extra_roles [pump].
 Request: """${text.slice(0, 800)}"""`;
     const response = await Promise.race([
-      withGemini(key, (ai) => ai.models.generateContent({
+      withGemini<{ text?: string }>(key, (ai) => ai.models.generateContent({
         model: LLM_MODEL,
         contents: prompt,
         config: {
