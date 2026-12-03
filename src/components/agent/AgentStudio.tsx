@@ -45,7 +45,6 @@ import {
   Trash2,
   TriangleAlert,
   Waypoints,
-  Wrench,
 } from 'lucide-react';
 import { Viewer3D, type ViewerPart } from '@/src/components/agent/Viewer3D';
 import { agentApi, type AgentCheck, type AgentRunView, type AgentStep, type ItemEdit } from '@/src/lib/agentApi';
