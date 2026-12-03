@@ -19,19 +19,20 @@ export function AppShell({ onNavigate, children, showNew = true }: { onNavigate:
               <button
                 type="button"
                 onClick={() => onNavigate('/agent')}
-                className="inline-flex items-center gap-1.5 rounded-md bg-signal px-3.5 py-2 text-sm font-semibold text-signal-ink hover:brightness-105 cursor-pointer"
+                className="btn-glow inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-signal px-3.5 py-2 text-sm font-semibold text-signal-ink cursor-pointer"
               >
                 <Plus className="size-4" />
-                {ar ? 'طلب جديد' : 'New request'}
+                <span className="hidden min-[400px]:inline">{ar ? 'طلب جديد' : 'New request'}</span>
               </button>
             ) : null}
             <button
               type="button"
               onClick={() => setLang(ar ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-2 text-sm text-muted hover:text-ink cursor-pointer"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 px-3 py-2 text-sm text-muted hover:text-ink cursor-pointer"
             >
               <Globe className="size-4" />
-              {ar ? 'English' : 'عربي'}
+              <span className="hidden sm:inline">{ar ? 'English' : 'عربي'}</span>
+              <span className="sm:hidden">{ar ? 'EN' : 'ع'}</span>
             </button>
           </div>
         </div>

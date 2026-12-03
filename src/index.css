@@ -137,3 +137,75 @@ html[lang="ar"] body * {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Motion & surfaces ---------- */
+body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(255, 207, 148, 0.08), transparent 60%),
+    radial-gradient(900px 500px at -10% 30%, rgba(180, 40, 90, 0.12), transparent 60%),
+    var(--color-hero-bg);
+  background-attachment: fixed;
+}
+
+.glass-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 40px -20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.btn-glow {
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  box-shadow: 0 6px 24px -8px rgba(255, 207, 148, 0.55);
+}
+.btn-glow:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 10px 32px -8px rgba(255, 207, 148, 0.75);
+}
+.btn-glow:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+.fade-up {
+  animation: fade-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes step-in {
+  0% { opacity: 0; transform: translateX(var(--step-dx, -14px)); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+[dir='rtl'] .step-in { --step-dx: 14px; }
+.step-in {
+  animation: step-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.94); }
+  60% { opacity: 1; transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+.pop-in {
+  animation: pop-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.float {
+  animation: float 5s ease-in-out infinite;
+}
+
+.card-lift {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.25s;
+}
+.card-lift:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 207, 148, 0.4);
+  box-shadow: 0 18px 40px -20px rgba(255, 207, 148, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-up, .step-in, .pop-in, .float { animation: none; }
+  .card-lift:hover, .btn-glow:hover { transform: none; }
+}

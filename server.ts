@@ -1,7 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
-import express from 'express';
+import express, { type Request as ExpressRequest, type Response as ExpressResponse } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1414,6 +1414,7 @@ async function startServer() {
         created_at: r.created_at,
         status: r.status,
         request: r.request,
+        robot_type: r.robot_type,
         robot_label: r.robot_label,
         budget_jod: r.budget_jod,
         total_jod: r.totals.parts_jod,
@@ -1421,18 +1422,41 @@ async function startServer() {
     });
   });
 
+  // Stream the agent's steps as newline-delimited JSON while it works.
+  const streamRun = async (req: ExpressRequest, res: ExpressResponse, work: (onStep: (s: unknown) => void) => Promise<AgentRun | null>) => {
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    const send = (obj: unknown) => res.write(`${JSON.stringify(obj)}\n`);
+    send({ type: 'start' });
+    try {
+      const run = await work((s) => send({ type: 'step', step: s }));
+      send(run ? { type: 'done', run: publicRun(run) } : { type: 'error', detail: 'Run not found' });
+    } catch (err) {
+      console.error('agent stream failed', err);
+      send({ type: 'error', detail: 'The agent failed to finish this request.' });
+    }
+    res.end();
+  };
+
   app.post('/api/v1/agent/runs', async (req, res) => {
     const message = String(req.body?.message ?? '').trim();
     if (message.length < 3) return res.status(400).json({ detail: 'Write the customer request first.' });
     if (message.length > 2000) return res.status(400).json({ detail: 'Request is too long.' });
+    const options = {
+      message,
+      budget_jod: Number(req.body?.budget_jod) > 0 ? Number(req.body.budget_jod) : null,
+      robot_type: req.body?.robot_type ?? null,
+      stores: Array.isArray(req.body?.stores) ? req.body.stores : undefined,
+      owned_parts: parseOwnedParts(req.body?.owned_parts),
+    };
+    if (req.query.stream) {
+      return streamRun(req, res, (onStep) => startRun({ ...options, onStep: onStep as never }));
+    }
     try {
-      const run = await startRun({
-        message,
-        budget_jod: Number(req.body?.budget_jod) > 0 ? Number(req.body.budget_jod) : null,
-        robot_type: req.body?.robot_type ?? null,
-        stores: Array.isArray(req.body?.stores) ? req.body.stores : undefined,
-        owned_parts: parseOwnedParts(req.body?.owned_parts),
-      });
+      const run = await startRun(options);
       return res.status(201).json(publicRun(run));
     } catch (err) {
       console.error('agent run failed', err);
@@ -1480,7 +1504,9 @@ async function startServer() {
     if (run.status !== 'needs_input') return res.status(409).json({ detail: 'This run is not waiting for an answer.' });
     const message = String(req.body?.message ?? '').trim();
     if (!message) return res.status(400).json({ detail: 'Write an answer first.' });
-    const updated = await answerRun(run.id, message, Number(req.body?.budget_jod) > 0 ? Number(req.body.budget_jod) : null);
+    const budget = Number(req.body?.budget_jod) > 0 ? Number(req.body.budget_jod) : null;
+    if (req.query.stream) return streamRun(req, res, (onStep) => answerRun(run.id, message, budget, onStep as never));
+    const updated = await answerRun(run.id, message, budget);
     return res.json(publicRun(updated as AgentRun));
   });
 

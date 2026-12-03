@@ -110,8 +110,17 @@ function saveRun(run: AgentRun) {
   }
 }
 
+// Live listeners: the API streams each step to the browser as it happens.
+const listeners = new Map<string, (s: TraceStep) => void>();
+
 function step(run: AgentRun, s: Omit<TraceStep, 'at' | 'ms'>, started: number) {
-  run.trace.push({ ...s, ms: Date.now() - started, at: new Date().toISOString() });
+  const entry = { ...s, ms: Date.now() - started, at: new Date().toISOString() };
+  run.trace.push(entry);
+  try {
+    listeners.get(run.id)?.(entry);
+  } catch {
+    // a closed stream must never break the agent
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -615,6 +624,7 @@ function designOutputs(run: AgentRun) {
 
 export interface StartOptions {
   message: string;
+  onStep?: (s: TraceStep) => void;
   budget_jod?: number | null;
   robot_type?: RobotType | null;
   stores?: StoreName[];
@@ -875,19 +885,29 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
 export async function startRun(options: StartOptions): Promise<AgentRun> {
   const stores = options.stores?.length ? options.stores : DEFAULT_AGENT_STORES;
   const run = emptyRun(options.message, stores);
-  return execute(run, { budget_jod: options.budget_jod, robot_type: options.robot_type, owned_parts: options.owned_parts });
+  if (options.onStep) listeners.set(run.id, options.onStep);
+  try {
+    return await execute(run, { budget_jod: options.budget_jod, robot_type: options.robot_type, owned_parts: options.owned_parts });
+  } finally {
+    listeners.delete(run.id);
+  }
 }
 
 /** The owner answers the agent's clarifying question; the agent re-plans. */
-export async function answerRun(id: string, message: string, budget_jod?: number | null): Promise<AgentRun | null> {
+export async function answerRun(id: string, message: string, budget_jod?: number | null, onStep?: (s: TraceStep) => void): Promise<AgentRun | null> {
   const run = runs.get(id);
   if (!run || run.status !== 'needs_input') return run ?? null;
+  if (onStep) listeners.set(run.id, onStep);
   run.messages.push({ from: 'owner', text: message, at: new Date().toISOString() });
   // A bare number answers the budget question.
   const bare = message.trim().replace(/[٠-٩]/g, (dgt) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(dgt)));
   const asBudget = /^\d+(\.\d+)?$/.test(bare) ? Number(bare) : null;
   run.request = `${run.request}\n${asBudget ? `ميزانيتي ${asBudget} دينار` : message}`;
-  return execute(run, { budget_jod: budget_jod ?? asBudget ?? undefined });
+  try {
+    return await execute(run, { budget_jod: budget_jod ?? asBudget ?? undefined });
+  } finally {
+    listeners.delete(run.id);
+  }
 }
 
 export interface ItemEdit {

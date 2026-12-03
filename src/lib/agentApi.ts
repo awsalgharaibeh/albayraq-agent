@@ -123,7 +123,67 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function stream(url: string, body: unknown, onStep: (s: AgentStep) => void): Promise<AgentRunView> {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const j = (await res.json()) as { detail?: string };
+      if (j.detail) detail = j.detail;
+    } catch {
+      // keep default
+    }
+    throw new ApiError(detail, res.status);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let final: AgentRunView | null = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: true });
+    let nl = buffer.indexOf('\n');
+    while (nl >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) {
+        const msg = JSON.parse(line) as { type: string; step?: AgentStep; run?: AgentRunView; detail?: string };
+        if (msg.type === 'step' && msg.step) onStep(msg.step);
+        else if (msg.type === 'done' && msg.run) final = msg.run;
+        else if (msg.type === 'error') throw new ApiError(msg.detail ?? 'Agent error', 500);
+      }
+      nl = buffer.indexOf('\n');
+    }
+    if (done) break;
+  }
+  if (!final) throw new ApiError('The agent stopped before finishing.', 500);
+  return final;
+}
+
+export interface RunSummary {
+  id: string;
+  created_at: string;
+  status: RunStatus;
+  request: string;
+  robot_type: string | null;
+  robot_label: string | null;
+  budget_jod: number | null;
+  total_jod: number;
+}
+
 export const agentApi = {
+  startStream(message: string, onStep: (s: AgentStep) => void): Promise<AgentRunView> {
+    return stream('/api/v1/agent/runs?stream=1', { message }, onStep);
+  },
+  answerStream(id: string, message: string, onStep: (s: AgentStep) => void): Promise<AgentRunView> {
+    return stream(`/api/v1/agent/runs/${id}/answer?stream=1`, { message }, onStep);
+  },
+  list(): Promise<{ items: RunSummary[] }> {
+    return call('/api/v1/agent/runs');
+  },
+  reportUrl(id: string): string {
+    return `/api/v1/agent/runs/${id}/export/report-html?inline=1`;
+  },
   start(message: string): Promise<AgentRunView> {
     return call('/api/v1/agent/runs', { method: 'POST', body: JSON.stringify({ message }) });
   },

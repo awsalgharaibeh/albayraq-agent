@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
+  BatteryFull,
+  Bluetooth,
   Bot,
+  Camera,
+  CircuitBoard,
+  Cog,
+  Droplets,
+  Fan,
+  Flame,
+  Gauge,
+  Hand,
+  Package,
+  Printer,
+  Radar,
+  ScanLine,
+  Zap,
   Box,
   Brain,
   CircleCheck,
@@ -219,6 +234,115 @@ function StatusIcon({ status }: { status: AgentCheck['status'] }) {
   return <CircleX className="size-4 shrink-0 text-red-300" />;
 }
 
+const ROLE_ICON: Record<string, [typeof Bot, string]> = {
+  controller: [Cpu, '#4dabf7'],
+  flight_controller: [Cpu, '#4dabf7'],
+  motor_driver: [CircuitBoard, '#ff8787'],
+  drive_motor: [Cog, '#ffd43b'],
+  servo: [Cog, '#74c0fc'],
+  servo_driver: [CircuitBoard, '#74c0fc'],
+  battery: [BatteryFull, '#69db7c'],
+  regulator: [Zap, '#ffa94d'],
+  line_sensor: [ScanLine, '#63e6be'],
+  distance_sensor: [Radar, '#63e6be'],
+  wall_sensor: [Radar, '#63e6be'],
+  flame_sensor: [Flame, '#ff922b'],
+  camera: [Camera, '#b197fc'],
+  lidar: [Radar, '#b197fc'],
+  imu: [Gauge, '#b197fc'],
+  telemetry: [Bluetooth, '#748ffc'],
+  radio: [Bluetooth, '#748ffc'],
+  chassis: [Box, '#FFCF94'],
+  frame_kit: [Box, '#FFCF94'],
+  pump: [Droplets, '#4dabf7'],
+  gripper: [Hand, '#e599f7'],
+  esc: [Zap, '#ffa94d'],
+  flight_esc: [Zap, '#ffa94d'],
+  props: [Fan, '#ced4da'],
+};
+
+function RoleBadge({ role }: { role: string }) {
+  const [Icon, color] = ROLE_ICON[role] ?? [Package, '#adb5bd'];
+  return (
+    <span className="grid size-10 shrink-0 place-items-center rounded-xl" style={{ background: `${color}1f`, color }}>
+      <Icon className="size-5" />
+    </span>
+  );
+}
+
+function useCountUp(value: number, ms = 700): number {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / ms);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setShown(a + (value - a) * eased);
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  return shown;
+}
+
+function BudgetBar({ total, budget, ar }: { total: number; budget: number; ar: boolean }) {
+  const pct = budget > 0 ? (total / budget) * 100 : 0;
+  const tone = pct > 100 ? '#ff6b6b' : pct > 92 ? '#ffd43b' : '#69db7c';
+  return (
+    <div>
+      <div className="relative h-2.5 overflow-hidden rounded-full bg-white/[0.08]">
+        <div className="absolute inset-y-0 start-0 rounded-full transition-all duration-700" style={{ width: `${Math.min(100, pct)}%`, background: `linear-gradient(90deg, ${tone}99, ${tone})` }} />
+      </div>
+      <div className="mt-1 flex justify-between text-[11px] text-faint">
+        <span>{ar ? `${Math.round(pct)}% من الميزانية` : `${Math.round(pct)}% of budget`}</span>
+        <span dir="ltr">{total.toFixed(2)} / {budget.toFixed(0)} JD</span>
+      </div>
+    </div>
+  );
+}
+
+function LiveSteps({ steps, ar, working }: { steps: AgentStep[]; ar: boolean; working: boolean }) {
+  return (
+    <div className="glass-card rounded-2xl p-5">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <span className="relative grid size-8 place-items-center rounded-full bg-signal/15 text-signal">
+          <Bot className="size-4" />
+          {working ? <span className="absolute inset-0 animate-ping rounded-full bg-signal/20" /> : null}
+        </span>
+        {working ? (ar ? 'الوكيل شغّال… بتشوف كل خطوة وقت ما تصير' : 'The agent is working… each step appears as it happens') : ar ? 'خلص الوكيل' : 'Agent finished'}
+      </div>
+      <ol className="space-y-2">
+        {steps.map((s, i) => {
+          const Icon = STEP_ICON[s.step] ?? Bot;
+          return (
+            <li key={`${s.at}-${i}`} className="step-in flex gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5">
+              <span className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full', s.step === 'fix' ? 'bg-violet-400/15 text-violet-300' : 'bg-signal/12 text-signal')}>
+                <Icon className="size-3.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-medium">{ar ? s.title_ar : s.title_en}</div>
+                <div className="text-xs text-muted leading-relaxed line-clamp-2">{ar ? s.decided_ar : s.decided_en}</div>
+                {s.tool ? <div className="mt-0.5 text-[11px] text-faint" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{s.tool}</div> : null}
+              </div>
+            </li>
+          );
+        })}
+        {working ? (
+          <li className="flex items-center gap-3 px-3 py-2 text-sm text-signal">
+            <Loader2 className="size-4 animate-spin" />
+            {ar ? 'لحظة…' : 'Working…'}
+          </li>
+        ) : null}
+      </ol>
+    </div>
+  );
+}
+
 export function AgentStudio() {
   const { lang } = useLang();
   const t = T[lang];
@@ -227,7 +351,6 @@ export function AgentStudio() {
   const [answer, setAnswer] = useState('');
   const [run, setRun] = useState<AgentRunView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, ItemEdit>>({});
   const [editing, setEditing] = useState(false);
@@ -236,6 +359,10 @@ export function AgentStudio() {
   const [assembly, setAssembly] = useState<ViewerPart[] | null>(null);
   const [printedOnly, setPrintedOnly] = useState(false);
   const [designView, setDesignView] = useState<'render' | 'whole' | 'printed'>('render');
+  // Live streaming: steps as they arrive, revealed at a readable pace.
+  const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
+  const [shown, setShown] = useState(0);
+  const [pendingRun, setPendingRun] = useState<AgentRunView | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -247,17 +374,30 @@ export function AgentStudio() {
     if (id) agentApi.get(id).then(setRun).catch(() => undefined);
     else if (q) {
       setMessage(q);
-      act(() => agentApi.start(q));
+      startLive((onStep) => agentApi.startStream(q, onStep));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Reveal streamed steps one by one (~0.35 s apart) so they can be read.
   useEffect(() => {
-    if (!busy) return;
-    setProgress(0);
-    const timer = window.setInterval(() => setProgress((p) => Math.min(p + 1, 4)), 800);
-    return () => window.clearInterval(timer);
-  }, [busy]);
+    if (shown >= liveSteps.length) return;
+    const timer = window.setTimeout(() => setShown((n) => n + 1), shown === 0 ? 120 : 350);
+    return () => window.clearTimeout(timer);
+  }, [shown, liveSteps.length]);
+
+  // Show the result once every streamed step has been revealed.
+  useEffect(() => {
+    if (pendingRun && shown >= liveSteps.length) {
+      const timer = window.setTimeout(() => {
+        remember(pendingRun);
+        setPendingRun(null);
+        setBusy(false);
+      }, 450);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [pendingRun, shown, liveSteps.length]);
 
   useEffect(() => {
     setAssembly(null);
@@ -273,6 +413,21 @@ export function AgentStudio() {
     url.searchParams.set('run', next.id);
     url.searchParams.delete('q');
     window.history.replaceState({}, '', url.toString());
+  }
+
+  async function startLive(fn: (onStep: (s: AgentStep) => void) => Promise<AgentRunView>) {
+    setBusy(true);
+    setError(null);
+    setLiveSteps([]);
+    setShown(0);
+    setPendingRun(null);
+    try {
+      const final = await fn((s) => setLiveSteps((prev) => [...prev, s]));
+      setPendingRun(final);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
   }
 
   async function act(fn: () => Promise<AgentRunView>) {
@@ -294,50 +449,68 @@ export function AgentStudio() {
     return (run?.checks ?? []).slice().sort((a, b) => order[a.status] - order[b.status]);
   }, [run]);
   const over = run ? run.totals.parts_jod > (run.budget_jod ?? 0) : false;
-  const ready = run && run.status !== 'needs_input' && run.items.length > 0;
+  const ready = Boolean(run && run.status !== 'needs_input' && run.items.length > 0);
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;
+  const passes = checks.length - fails - warns;
+  const total = useCountUp(run?.totals.parts_jod ?? 0);
+  const fixes = run?.trace.filter((s) => s.step === 'fix' && !/budget/i.test(s.title_en)).length ?? 0;
+  const verification = run?.trace.filter((s) => s.step === 'export' && /verif/i.test(s.title_en)).at(-1);
+  const streaming = busy && (liveSteps.length > 0 || pendingRun !== null || !run || run.status === 'needs_input');
 
-  // ---------------------------------------------------------------- input
-  if (!run) {
+  const summaryLine = run
+    ? ar
+      ? `اختار ${run.items.length} قطع، فحص ${checks.length} شروط${fixes ? `، وصلّح ${fixes} ${fixes === 1 ? 'مشكلة' : 'مشاكل'} لحاله` : ''}${run.totals.live_priced ? `، و${run.totals.live_priced} أسعار مباشرة` : ''}.`
+      : `Picked ${run.items.length} parts, ran ${checks.length} checks${fixes ? `, fixed ${fixes} problem${fixes === 1 ? '' : 's'} on its own` : ''}${run.totals.live_priced ? `, ${run.totals.live_priced} live prices` : ''}.`
+    : '';
+
+  // ---------------------------------------------------------------- input / streaming
+  if (!run || (streaming && run.status !== 'needs_input')) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <div className="rounded-xl border border-white/10 bg-surface p-3">
-          <textarea
-            dir="auto"
-            rows={3}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && message.trim().length >= 3) {
-                e.preventDefault();
-                act(() => agentApi.start(message.trim()));
-              }
-            }}
-            placeholder={t.placeholder}
-            className="w-full resize-none bg-transparent px-2 py-1 text-lg text-white placeholder:text-faint focus:outline-none"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-faint">{t.examples}</span>
-              {EXAMPLES.map((ex) => (
-                <button key={ex} type="button" dir="rtl" onClick={() => setMessage(ex)} className="rounded-full border border-white/12 px-3 py-1 text-muted hover:text-ink hover:border-signal/50 cursor-pointer">
-                  {ex}
-                </button>
-              ))}
+        {!busy ? (
+          <div className="glass-card rounded-2xl p-3">
+            <textarea
+              dir="auto"
+              rows={3}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && message.trim().length >= 3) {
+                  e.preventDefault();
+                  startLive((onStep) => agentApi.startStream(message.trim(), onStep));
+                }
+              }}
+              placeholder={t.placeholder}
+              className="w-full resize-none bg-transparent px-2 py-1 text-lg text-white placeholder:text-faint focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-faint">{t.examples}</span>
+                {EXAMPLES.map((ex) => (
+                  <button key={ex} type="button" dir="rtl" onClick={() => setMessage(ex)} className="rounded-full border border-white/12 px-3 py-1 text-muted hover:text-ink hover:border-signal/50 cursor-pointer">
+                    {ex}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={message.trim().length < 3}
+                onClick={() => startLive((onStep) => agentApi.startStream(message.trim(), onStep))}
+                className="btn-glow inline-flex items-center gap-2 rounded-xl bg-signal px-5 py-2.5 font-semibold text-signal-ink disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="size-4" />
+                {t.run}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy || message.trim().length < 3}
-              onClick={() => act(() => agentApi.start(message.trim()))}
-              className="inline-flex items-center gap-2 rounded-lg bg-signal px-5 py-2.5 font-semibold text-signal-ink hover:brightness-105 disabled:opacity-40 cursor-pointer"
-            >
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              {busy ? t.working : t.run}
-            </button>
           </div>
-        </div>
-        {busy ? <Progress steps={t.progress} at={progress} /> : null}
+        ) : (
+          <div className="rounded-2xl bg-white/[0.04] px-4 py-3 text-ink" dir="auto">
+            <span className="text-xs text-faint">{ar ? 'طلب الزبون' : 'Request'}: </span>
+            {message}
+          </div>
+        )}
+        {busy ? <LiveSteps steps={liveSteps.slice(0, shown)} ar={ar} working={shown < liveSteps.length || !pendingRun} /> : null}
         {error ? <ErrorBox text={`${t.error}: ${error}`} /> : null}
       </div>
     );
@@ -345,11 +518,11 @@ export function AgentStudio() {
 
   // ---------------------------------------------------------------- result
   return (
-    <div className="space-y-5">
+    <div className={cn('space-y-5', run.status === 'awaiting_approval' && ready ? 'pb-28' : '')}>
       {/* Conversation */}
       <div className="space-y-2">
         {run.messages.map((m, i) => (
-          <div key={i} className={cn('flex gap-3 rounded-lg px-4 py-3', m.from === 'owner' ? 'bg-white/[0.04]' : 'bg-signal/[0.06] border border-signal/15')}>
+          <div key={i} className={cn('fade-up flex gap-3 rounded-2xl px-4 py-3', m.from === 'owner' ? 'bg-white/[0.04]' : 'border border-signal/15 bg-signal/[0.06]')} style={{ animationDelay: `${i * 60}ms` }}>
             <div className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full', m.from === 'owner' ? 'bg-white/10' : 'bg-signal/15 text-signal')}>
               {m.from === 'owner' ? <MessageSquare className="size-3.5" /> : <Bot className="size-3.5" />}
             </div>
@@ -361,7 +534,7 @@ export function AgentStudio() {
       </div>
 
       {run.status === 'needs_input' ? (
-        <div className="rounded-xl border border-signal/40 bg-signal/5 p-5 space-y-3">
+        <div className="glass-card fade-up rounded-2xl border border-signal/40 p-5 space-y-3">
           <p className="text-sm font-semibold text-signal">{t.question}</p>
           <p dir="auto" className="text-ink">{ar ? run.question_ar : run.question_en}</p>
           <div className="flex flex-wrap gap-2">
@@ -377,16 +550,16 @@ export function AgentStudio() {
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && answer.trim()) act(() => agentApi.answer(run.id, answer.trim()));
+                if (e.key === 'Enter' && answer.trim()) startLive((onStep) => agentApi.answerStream(run.id, answer.trim(), onStep));
               }}
-              className="flex-1 rounded-md border border-white/12 bg-canvas px-3 py-2 text-white focus:border-signal focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-white/12 bg-canvas px-3 py-2 text-white focus:border-signal focus:outline-none"
             />
-            <button type="button" disabled={busy || !answer.trim()} onClick={() => act(() => agentApi.answer(run.id, answer.trim()))} className="inline-flex items-center gap-2 rounded-md bg-signal px-4 py-2 font-semibold text-signal-ink disabled:opacity-40 cursor-pointer">
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+            <button type="button" disabled={busy || !answer.trim()} onClick={() => startLive((onStep) => agentApi.answerStream(run.id, answer.trim(), onStep))} className="btn-glow inline-flex items-center gap-2 rounded-xl bg-signal px-4 py-2 font-semibold text-signal-ink disabled:opacity-40 cursor-pointer">
+              <Send className="size-4" />
               {t.answer}
             </button>
           </div>
-          {busy ? <Progress steps={t.progress} at={progress} /> : null}
+          {busy ? <LiveSteps steps={liveSteps.slice(0, shown)} ar={ar} working={shown < liveSteps.length || !pendingRun} /> : null}
         </div>
       ) : null}
 
@@ -394,57 +567,95 @@ export function AgentStudio() {
 
       {ready ? (
         <>
-          {/* Summary + decision bar */}
-          <div className="rounded-xl border border-white/10 bg-surface p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
+          {/* Hero summary */}
+          <div className="glass-card fade-up grid overflow-hidden rounded-3xl lg:grid-cols-[1.15fr_1fr]">
+            <div className="relative min-h-[240px] bg-gradient-to-br from-[#3a1626] to-[#140509]">
+              {run.mechanical ? (
+                <img src={agentApi.robotRenderUrl(run.id, run.trace.length)} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="grid h-full place-items-center text-faint"><Bot className="size-16" /></div>
+              )}
+              <span className="absolute top-3 start-3 rounded-full bg-black/40 px-3 py-1 text-[11px] text-muted backdrop-blur">{ar ? 'شكل الروبوت المتوقع' : 'Expected robot'}</span>
+            </div>
+            <div className="space-y-4 p-5 sm:p-6">
               <div>
-                <div className="text-xs text-faint">{t.tabs.quote}</div>
-                <h1 className="text-xl font-bold">{robotLabel(run.robot_type, lang)}</h1>
+                <div className="text-xs text-faint">{ar ? 'عرض سعر' : 'Quote'} · <span dir="ltr">#{run.id.slice(0, 6).toUpperCase()}</span></div>
+                <h1 className="mt-1 text-2xl font-bold">{robotLabel(run.robot_type, lang)}</h1>
                 <StatusPill status={run.status} t={t} />
               </div>
+              <p className="text-sm text-muted leading-relaxed">{summaryLine}</p>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <Stat label={t.total} value={run.totals.parts_jod.toFixed(2)} unit={t.jd} tone={over ? 'bad' : 'good'} />
-                <Stat label={t.budget} value={(run.budget_jod ?? 0).toFixed(0)} unit={t.jd} />
-                <Stat label={over ? t.over : t.left} value={Math.abs(run.totals.headroom_jod).toFixed(2)} unit={t.jd} tone={over ? 'bad' : 'good'} />
-              </div>
-            </div>
-
-            {run.status === 'awaiting_approval' ? (
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-4">
-                <input dir="auto" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t.note} className="min-w-[200px] flex-1 rounded-md border border-white/12 bg-canvas px-3 py-2 text-sm text-white placeholder:text-faint focus:border-signal focus:outline-none" />
-                <button type="button" disabled={busy || pending.length > 0} onClick={() => act(() => agentApi.approve(run.id, note))} className="inline-flex items-center gap-2 rounded-md bg-signal px-4 py-2 font-semibold text-signal-ink disabled:opacity-40 cursor-pointer">
-                  <CircleCheck className="size-4" />
-                  {t.approve}
-                </button>
-                <button type="button" disabled={busy} onClick={() => act(() => agentApi.reject(run.id, note))} className="inline-flex items-center gap-2 rounded-md border border-white/15 px-4 py-2 text-muted hover:text-ink cursor-pointer">
-                  <Ban className="size-4" />
-                  {t.reject}
-                </button>
-              </div>
-            ) : null}
-
-            {run.status === 'approved' ? (
-              <div className="mt-4 border-t border-white/[0.06] pt-4">
-                <div className="mb-2 text-sm font-semibold">{t.downloads}</div>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {run.exports.map((e) => (
-                    <a key={e.kind} href={e.url} className={cn('flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm', e.kind === 'package-zip' ? 'border-signal/60 bg-signal/10 text-signal font-semibold' : 'border-white/12 text-muted hover:text-ink')}>
-                      <Download className="size-4 shrink-0" />
-                      {t.kinds[e.kind] ?? e.kind}
-                    </a>
-                  ))}
+                <div className="rounded-xl bg-white/[0.05] px-2 py-3">
+                  <div className="text-[11px] text-faint">{t.total}</div>
+                  <div className={cn('text-xl font-bold tabular-nums', over ? 'text-red-300' : 'text-emerald-200')} dir="ltr">{total.toFixed(2)}</div>
+                  <div className="text-[10px] text-faint">{t.jd}</div>
                 </div>
+                <div className="rounded-xl bg-white/[0.05] px-2 py-3">
+                  <div className="text-[11px] text-faint">{ar ? 'القطع' : 'Parts'}</div>
+                  <div className="text-xl font-bold tabular-nums">{run.items.length}</div>
+                  <div className="text-[10px] text-faint">{run.totals.live_priced ? `${run.totals.live_priced} ${t.live}` : t.estimate}</div>
+                </div>
+                <button type="button" onClick={() => setTab('checks')} className="rounded-xl bg-white/[0.05] px-2 py-3 hover:bg-white/[0.08] cursor-pointer">
+                  <div className="text-[11px] text-faint">{t.tabs.checks}</div>
+                  <div className="text-xl font-bold tabular-nums"><span className="text-emerald-300">{passes}</span><span className="text-faint">/</span><span className="text-amber-300">{warns}</span><span className="text-faint">/</span><span className="text-red-300">{fails}</span></div>
+                  <div className="text-[10px] text-faint">✓ ! ✗</div>
+                </button>
               </div>
-            ) : run.status === 'awaiting_approval' ? (
-              <p className="mt-3 flex items-center gap-2 text-xs text-faint">
-                <Lock className="size-3.5" />
-                {t.exportsLocked}
-              </p>
-            ) : null}
+              <BudgetBar total={run.totals.parts_jod} budget={run.budget_jod ?? 0} ar={ar} />
+            </div>
           </div>
 
+          {/* Approved / rejected panels */}
+          {run.status === 'approved' ? (
+            <div className="glass-card pop-in rounded-3xl border border-emerald-400/30 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="grid size-14 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><CircleCheck className="size-8" /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg font-bold">{ar ? 'تمت الموافقة على العرض' : 'Quote approved'}</div>
+                  <div className="text-sm text-muted">{ar ? 'الوكيل جهّز حزمة العرض وفتح كل ملف من جديد وتأكد منه.' : 'The agent built the quote package and re-opened every file to verify it.'}</div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {run.exports.filter((e) => e.kind === 'package-zip').map((e) => (
+                    <a key={e.kind} href={e.url} className="btn-glow inline-flex items-center gap-2 rounded-xl bg-signal px-5 py-3 font-semibold text-signal-ink">
+                      <Download className="size-5" />
+                      {t.kinds['package-zip']}
+                    </a>
+                  ))}
+                  <a href={agentApi.reportUrl(run.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm text-ink hover:bg-white/[0.05]">
+                    <Printer className="size-4" />
+                    {ar ? 'اطبع العرض للزبون' : 'Print for the customer'}
+                  </a>
+                </div>
+              </div>
+              {verification ? (
+                <ul className="mt-4 grid gap-1.5 sm:grid-cols-2">
+                  {verification.output.split(' | ').map((line) => (
+                    <li key={line} className="flex items-start gap-2 rounded-lg bg-white/[0.03] px-3 py-2 text-xs text-muted" dir="ltr">
+                      <span className={line.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}>{line.slice(0, 1)}</span>
+                      <span className="min-w-0 break-words">{line.slice(2)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {run.exports.filter((e) => e.kind !== 'package-zip').map((e) => (
+                  <a key={e.kind} href={e.url} className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 px-3 py-1.5 text-xs text-muted hover:text-ink">
+                    <Download className="size-3.5" />
+                    {t.kinds[e.kind] ?? e.kind}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {run.status === 'rejected' ? (
+            <div className="glass-card fade-up flex items-center gap-3 rounded-2xl border border-red-400/30 p-5 text-sm">
+              <Ban className="size-6 text-red-300" />
+              {t.rejected}
+            </div>
+          ) : null}
+
           {/* Tabs */}
-          <div className="flex gap-1 overflow-x-auto border-b border-white/10">
+          <div className="sticky top-16 z-20 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-canvas/85 p-1 backdrop-blur">
             {(
               [
                 ['quote', FileText, t.tabs.quote, null],
@@ -459,15 +670,16 @@ export function AgentStudio() {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={cn('inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-sm cursor-pointer', tab === key ? 'border-signal text-signal font-semibold' : 'border-transparent text-muted hover:text-ink')}
+                className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm transition-colors cursor-pointer', tab === key ? 'bg-signal text-signal-ink font-semibold' : 'text-muted hover:bg-white/[0.05] hover:text-ink')}
               >
                 <Icon className="size-4" />
                 {label}
-                {badge ? <span className="rounded bg-white/[0.08] px-1.5 text-[11px] text-faint">{badge}</span> : null}
+                {badge ? <span className={cn('rounded px-1.5 text-[11px]', tab === key ? 'bg-black/15' : 'bg-white/[0.08] text-faint')}>{badge}</span> : null}
               </button>
             ))}
           </div>
 
+          <div key={tab} className="fade-up">
           {tab === 'quote' ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-faint">
@@ -488,7 +700,8 @@ export function AgentStudio() {
                   const removed = edit?.remove;
                   return (
                     <div key={item.id} className={cn('flex flex-wrap items-center gap-3 px-4 py-3', removed && 'opacity-40')}>
-                      <div className="min-w-[180px] flex-1">
+                      <RoleBadge role={item.role} />
+                      <div className="min-w-[160px] flex-1">
                         <div className="text-xs text-faint">{roleLabel(item.role, lang)}</div>
                         <div className="font-medium" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{item.name}</div>
                         {item.added_by_agent ? <div className="mt-0.5 text-[11px] text-violet-300" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{t.agentAdded}: {item.added_by_agent}</div> : null}
@@ -625,7 +838,34 @@ export function AgentStudio() {
               </ol>
             </div>
           ) : null}
+          </div>
         </>
+      ) : null}
+
+      {/* Sticky approval bar */}
+      {ready && run.status === 'awaiting_approval' ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#1b0810]/90 backdrop-blur-lg">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-6">
+            <div className="flex items-center gap-2">
+              <Lock className="size-4 text-signal" />
+              <div>
+                <div className="text-xs text-faint">{t.waiting}</div>
+                <div className={cn('text-lg font-bold tabular-nums', over ? 'text-red-300' : 'text-emerald-200')} dir="ltr">{run.totals.parts_jod.toFixed(2)} <span className="text-xs font-normal text-faint">/ {(run.budget_jod ?? 0).toFixed(0)} JD</span></div>
+              </div>
+            </div>
+            <input dir="auto" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t.note} className="hidden min-w-[160px] flex-1 rounded-xl border border-white/12 bg-canvas px-3 py-2 text-sm text-white placeholder:text-faint focus:border-signal focus:outline-none sm:block" />
+            <div className="flex w-full gap-2 sm:ms-auto sm:w-auto">
+              <button type="button" disabled={busy} onClick={() => act(() => agentApi.reject(run.id, note))} className="inline-flex justify-center items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-muted hover:text-ink cursor-pointer">
+                <Ban className="size-4" />
+                {t.reject}
+              </button>
+              <button type="button" disabled={busy || pending.length > 0} onClick={() => act(() => agentApi.approve(run.id, note))} className="btn-glow inline-flex flex-1 justify-center sm:flex-none items-center gap-2 rounded-xl bg-signal px-6 py-2.5 font-bold text-signal-ink disabled:opacity-40 cursor-pointer">
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <CircleCheck className="size-5" />}
+                {t.approve}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
@@ -808,19 +1048,6 @@ function WiringTab({ run, ar, t }: { run: AgentRunView; ar: boolean; t: (typeof 
         )}
       </div>
     </div>
-  );
-}
-
-function Progress({ steps, at }: { steps: string[]; at: number }) {
-  return (
-    <ol className="space-y-2 rounded-xl border border-white/10 bg-surface p-4">
-      {steps.map((s, i) => (
-        <li key={s} className={cn('flex items-center gap-2 text-sm', i < at ? 'text-muted' : i === at ? 'text-signal' : 'text-faint')}>
-          {i < at ? <CircleCheck className="size-4" /> : i === at ? <Loader2 className="size-4 animate-spin" /> : <span className="size-4 rounded-full border border-white/15" />}
-          {s}
-        </li>
-      ))}
-    </ol>
   );
 }
 
