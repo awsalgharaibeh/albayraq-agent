@@ -4,7 +4,7 @@
 // and one ZIP holding all of them.
 
 import zlib from 'node:zlib';
-import { getDesign, type AgentRun } from './orchestrator.ts';
+import { getDesign, recordVerification, type AgentRun } from './orchestrator.ts';
 import { chassisStl } from './mechanical.ts';
 import type { Connection, Wiring } from './engine.ts';
 
@@ -339,4 +339,95 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
       return { filename: `${base}-package.zip`, contentType: 'application/zip', body };
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Verify the action: rebuild the package, re-open every file and check it
+// says what the approved quote says.
+// ---------------------------------------------------------------------------
+
+export interface VerifyResult {
+  ok: boolean;
+  checks: Array<{ file: string; ok: boolean; detail: string }>;
+}
+
+function readZip(buf: Buffer): Array<{ name: string; data: Buffer; crcOk: boolean }> {
+  const out: Array<{ name: string; data: Buffer; crcOk: boolean }> = [];
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return out;
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < count; i += 1) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    const crc = buf.readUInt32LE(p + 16);
+    const csize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    const lNameLen = buf.readUInt16LE(local + 26);
+    const lExtra = buf.readUInt16LE(local + 28);
+    const start = local + 30 + lNameLen + lExtra;
+    const data = zlib.inflateRawSync(buf.subarray(start, start + csize));
+    out.push({ name, data, crcOk: crc32(data) === crc });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+export function verifyPackage(run: AgentRun): VerifyResult {
+  const checks: VerifyResult['checks'] = [];
+  const add = (file: string, ok: boolean, detail: string) => checks.push({ file, ok, detail });
+  const pkg = buildExport(run, 'package-zip');
+  if (!pkg) {
+    add('package', false, 'package could not be built');
+    return { ok: false, checks };
+  }
+  const entries = readZip(pkg.body);
+  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1;
+  add(pkg.filename, entries.length === expected && entries.every((x) => x.crcOk), `${entries.length}/${expected} files, CRC ${entries.every((x) => x.crcOk) ? 'ok' : 'MISMATCH'}`);
+  const byExt = (re: RegExp) => entries.find((x) => re.test(x.name));
+
+  const csv = byExt(/-quote\.csv$/);
+  if (csv) {
+    const rows = csv.data.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => /^\d+,/.test(l));
+    const sum = rows.reduce((s, l) => {
+      const cells = l.match(/("([^"]|"")*"|[^,]*)(,|$)/g)?.map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '')) ?? [];
+      return s + Number(cells[6] ?? 0);
+    }, 0);
+    const ok = rows.length === run.items.length && Math.abs(sum - run.totals.parts_jod) < 0.02;
+    add(csv.name, ok, `${rows.length}/${run.items.length} parts, total ${sum.toFixed(2)} vs ${run.totals.parts_jod.toFixed(2)} JD`);
+  }
+  const stl = byExt(/\.stl$/);
+  if (stl) {
+    const text = stl.data.toString('utf8');
+    const facets = (text.match(/facet normal/g) ?? []).length;
+    const vertices = (text.match(/vertex /g) ?? []).length;
+    const xs = [...text.matchAll(/vertex (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    const span = xs.length ? Math.max(...xs) - Math.min(...xs) : 0;
+    const plate = run.mechanical?.plate.length_mm ?? 0;
+    add(stl.name, facets > 0 && vertices === facets * 3 && span + 1 >= Math.min(plate, 150), `${facets} triangles, X span ${span.toFixed(0)} mm`);
+  }
+  const code = entries.find((x) => /\.(ino|py|txt)$/.test(x.name) && x.name !== 'README.txt');
+  if (code && run.wiring) {
+    const body = code.data.toString('utf8');
+    const literal = (pin: string) => pin.replace(/^(D|GPIO|GP)(?=\d)/, '');
+    const motorPins = Object.entries(run.wiring.pin_map).filter(([k]) => /^(LEFT|RIGHT)_/.test(k));
+    const missing = motorPins.filter(([, v]) => !new RegExp(`=\\s*${literal(v)}\\b`).test(body)).map(([k]) => k);
+    add(code.name, missing.length === 0, missing.length ? `pins missing in code: ${missing.join(', ')}` : `${motorPins.length} drive pins match the wiring`);
+  }
+  const svg = byExt(/\.svg$/);
+  if (svg && run.wiring) {
+    const paths = (svg.data.toString('utf8').match(/<path /g) ?? []).length;
+    add(svg.name, paths > 0, `${paths} wires drawn for ${run.wiring.connections.length} connections`);
+  }
+  const report = byExt(/\.html$/);
+  if (report) {
+    const html = report.data.toString('utf8');
+    add(report.name, html.includes(run.totals.parts_jod.toFixed(2)) && html.includes('تمت الموافقة'), 'total and approval stamp present');
+  }
+  const ok = checks.every((c) => c.ok);
+  recordVerification(run, ok, checks.map((c) => `${c.ok ? '✓' : '✗'} ${c.file}: ${c.detail}`));
+  return { ok, checks };
 }

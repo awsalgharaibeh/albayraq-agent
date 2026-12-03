@@ -31,7 +31,7 @@ import {
   startRun,
   type AgentRun,
 } from './agent/orchestrator.ts';
-import { EXPORT_KINDS, buildExport, type ExportKind } from './agent/exporter.ts';
+import { EXPORT_KINDS, buildExport, verifyPackage, type ExportKind } from './agent/exporter.ts';
 import { assemblyForViewer } from './agent/mechanical.ts';
 import { DEFAULT_AGENT_STORES, LIVE_STORES, probeStore, searchPart } from './agent/stores.ts';
 import { understandRequest } from './agent/understand.ts';
@@ -1485,7 +1485,10 @@ async function startServer() {
     const run = getRun(req.params.id);
     if (!run) return res.status(404).json({ detail: 'Run not found' });
     if (run.status !== 'awaiting_approval') return res.status(409).json({ detail: `Run is ${run.status}.` });
-    return res.json(publicRun(decideRun(run.id, 'approved', String(req.body?.note ?? '')) as AgentRun));
+    const approved = decideRun(run.id, 'approved', String(req.body?.note ?? '')) as AgentRun;
+    // The real action: build the quote package, then re-open it and verify it.
+    verifyPackage(approved);
+    return res.json(publicRun(approved));
   });
 
   app.post('/api/v1/agent/runs/:id/reject', (req, res) => {

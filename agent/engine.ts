@@ -320,9 +320,13 @@ export function runChecks(items: QuoteItem[], budgetJod: number, totalJod: numbe
       const stallPerChannel = motor.stall_a * perChannelMotors;
       const runPerChannel = motor.run_a * perChannelMotors;
       if (runPerChannel > driver.cont_a || stallPerChannel > driver.peak_a * 1.5) {
+        const bv = battery?.spec;
         const fit = Object.entries(DRIVERS)
           .filter(([, s]) => s.cont_a >= runPerChannel && s.peak_a * 1.5 >= stallPerChannel && s.channels === 2)
+          .filter(([, s]) => !bv || (s.vm_min <= bv.min_v && s.vm_max >= bv.max_v))
           .sort((a, b) => a[1].cont_a - b[1].cont_a)[0];
+        // No driver handles both the current and this pack: step the pack down.
+        const packFix = !fit && bv && bv.max_v > 13 ? { action: 'swap' as const, role: 'battery', to_model: '3S-5200', auto: true } : undefined;
         checks.push({
           id: 'driver-current',
           category: 'current',
@@ -332,7 +336,7 @@ export function runChecks(items: QuoteItem[], budgetJod: number, totalJod: numbe
           title_ar: 'تيار الدرايفر أقل من حاجة المواتير',
           detail_en: `Each channel sees ~${fmt(runPerChannel)} A running / ${fmt(stallPerChannel)} A stall; ${driverItem.name} is rated ${driver.cont_a} A continuous, ${driver.peak_a} A peak.`,
           detail_ar: `كل قناة بتسحب تقريباً ${fmt(runPerChannel)} أمبير بالتشغيل و${fmt(stallPerChannel)} أمبير عند التوقف، و${driverItem.name} مصنّف ${driver.cont_a} أمبير مستمر و${driver.peak_a} أمبير ذروة.`,
-          fix: fit ? { action: 'swap', role: 'motor_driver', to_model: fit[0], auto: true } : undefined,
+          fix: fit ? { action: 'swap', role: 'motor_driver', to_model: fit[0], auto: true } : packFix,
         });
       } else {
         checks.push({

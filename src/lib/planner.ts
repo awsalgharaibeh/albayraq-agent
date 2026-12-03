@@ -48,6 +48,12 @@ export const STORE_META: Record<
     url: 'https://www.alibaba.com/trade/search?SearchText=',
     availability: 'in_stock',
   },
+  mouser: {
+    label: 'Mouser',
+    factor: 1.6,
+    url: 'https://www.mouser.com/c/?q=',
+    availability: 'in_stock',
+  },
   amazon: {
     label: 'Amazon',
     factor: 1.24,

@@ -15,7 +15,132 @@ import { STORE_META, round } from '../src/lib/planner.ts';
 import type { StoreName, StoreOffer } from '../src/types.ts';
 
 export const LIVE_STORES: StoreName[] = ['mikroelectron', 'waslleh'];
-export const DEFAULT_AGENT_STORES: StoreName[] = ['mikroelectron', 'waslleh', 'temu', 'alibaba', 'amazon'];
+export const DEFAULT_AGENT_STORES: StoreName[] = ['mikroelectron', 'waslleh', 'mouser', 'temu', 'alibaba', 'amazon'];
+
+export function mouserEnabled(): boolean {
+  const key = process.env.MOUSER_API_KEY;
+  return Boolean(key && key.trim().length >= 20);
+}
+
+// ---------------------------------------------------------------------------
+// External tool: exchange rate (open.er-api.com, free, no key). JOD is pegged
+// to the dollar, so the fallback is the official 0.709 peg.
+// ---------------------------------------------------------------------------
+let fxCache: { at: number; usdToJod: number; source: string } | null = null;
+
+export async function usdToJod(): Promise<{ rate: number; source: string }> {
+  if (fxCache && Date.now() - fxCache.at < 12 * 3600 * 1000) return { rate: fxCache.usdToJod, source: fxCache.source };
+  try {
+    const res = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', 'application/json');
+    const data = (await res.json()) as { rates?: Record<string, number>; time_last_update_utc?: string };
+    const rate = Number(data.rates?.JOD);
+    if (rate > 0.5 && rate < 1) {
+      fxCache = { at: Date.now(), usdToJod: rate, source: `open.er-api.com (${data.time_last_update_utc ?? 'today'})` };
+      return { rate, source: fxCache.source };
+    }
+  } catch {
+    // fall through to the peg
+  }
+  return { rate: 0.709, source: 'official JOD peg (0.709)' };
+}
+
+// ---------------------------------------------------------------------------
+// External tool: Mouser Search API (official, key-based). Real price breaks,
+// stock and datasheet links for the parts Mouser carries.
+// ---------------------------------------------------------------------------
+export interface MouserHit {
+  mpn: string;
+  manufacturer: string;
+  description: string;
+  price_usd: number;
+  stock: number;
+  url: string;
+  datasheet: string | null;
+}
+
+const mouserCache = new Map<string, { at: number; hits: MouserHit[] }>();
+
+export async function searchMouser(keyword: string): Promise<{ hits: MouserHit[]; error: string | null }> {
+  if (!mouserEnabled()) return { hits: [], error: 'MOUSER_API_KEY not set' };
+  const cached = mouserCache.get(keyword.toLowerCase());
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return { hits: cached.hits, error: null };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS + 2000);
+  try {
+    const res = await fetch(`https://api.mouser.com/api/v1/search/keyword?apiKey=${encodeURIComponent(process.env.MOUSER_API_KEY as string)}`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ SearchByKeywordRequest: { keyword, records: 10, startingRecord: 0, searchOptions: 'None', searchWithYourSignUpLanguage: 'false' } }),
+    });
+    if (!res.ok) return { hits: [], error: `mouser ${res.status}` };
+    const data = (await res.json()) as Record<string, any>;
+    const apiErrors = Array.isArray(data?.Errors) ? data.Errors.map((e: any) => e?.Message).filter(Boolean) : [];
+    if (apiErrors.length) return { hits: [], error: `mouser: ${apiErrors.join('; ')}` };
+    const parts: any[] = data?.SearchResults?.Parts ?? [];
+    const hits: MouserHit[] = parts
+      .map((p) => {
+        const breaks: any[] = Array.isArray(p?.PriceBreaks) ? p.PriceBreaks : [];
+        const first = breaks.find((b) => Number(b?.Quantity) === 1) ?? breaks[0];
+        const price = first ? toNumber(String(first.Price).replace(',', '.')) : null;
+        const currency = String(first?.Currency ?? 'USD').toUpperCase();
+        const stock = Number(String(p?.AvailabilityInStock ?? p?.Availability ?? '0').replace(/[^0-9]/g, '')) || 0;
+        if (price === null || currency !== 'USD') return null;
+        return {
+          mpn: String(p?.ManufacturerPartNumber ?? ''),
+          manufacturer: String(p?.Manufacturer ?? ''),
+          description: String(p?.Description ?? ''),
+          price_usd: price,
+          stock,
+          url: String(p?.ProductDetailUrl ?? 'https://www.mouser.com'),
+          datasheet: p?.DataSheetUrl ? String(p.DataSheetUrl) : null,
+        };
+      })
+      .filter(Boolean) as MouserHit[];
+    mouserCache.set(keyword.toLowerCase(), { at: Date.now(), hits });
+    return { hits, error: hits.length ? null : 'mouser: no priced results' };
+  } catch (err) {
+    return { hits: [], error: `mouser: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// What to ask Mouser for each catalog part: the board/module people actually buy.
+const MOUSER_QUERY: Record<string, string> = {
+  'NANO-R3': 'A000005',
+  'ESP32-DEVKIT': 'ESP32-DEVKITC-32E',
+  'PICO-W': 'SC0918',
+  'F411-BLACK-PILL': 'STM32F411 development board',
+  'PI-5-4GB': 'SC1111',
+  L298N: 'L298N motor driver board',
+  TB6612FNG: 'TB6612FNG breakout',
+  DRV8833: 'DRV8833 motor driver breakout',
+  BTS7960: 'BTS7960',
+  'HC-SR04': 'HC-SR04 ultrasonic',
+  VL53L0X: 'VL53L0X breakout',
+  MPU6050: 'MPU-6050 breakout',
+  BNO085: 'BNO085 breakout',
+  'QTR-8RC': 'QTR-8RC',
+  PCA9685: 'PCA9685 servo driver',
+  SG90: 'micro servo SG90',
+  MG996R: 'MG996R servo',
+  'HC-05': 'HC-05 bluetooth module',
+  'N20-6V-200': 'micro metal gearmotor 6V',
+  'TT-1:48': 'DC gearbox motor TT 200RPM',
+  'LM2596-5V': 'LM2596 buck converter module',
+  MP1584: 'MP1584 step-down module',
+  'ESP32-CAM': 'ESP32-CAM',
+  'TF-LUNA': 'TF-Luna',
+};
+
+function mouserRelevant(hit: MouserHit, model: string, name: string): boolean {
+  const text = `${hit.mpn} ${hit.description}`.toLowerCase().replace(/[^a-z0-9 ]/g, '');
+  const tokens = [model, ...name.split(/\s+/)]
+    .map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    .filter((t) => t.length >= 3 && !['generic', 'module', 'array', 'dual', 'board'].includes(t));
+  return tokens.some((t) => text.includes(t)) || hit.mpn.toLowerCase() === (MOUSER_QUERY[model] ?? '').toLowerCase();
+}
 
 const LIVE_HOSTS: Partial<Record<StoreName, string>> = {
   mikroelectron: 'https://mikroelectron.com',
@@ -299,8 +424,29 @@ export async function searchPart(
   const errors: string[] = [];
   let liveHits = 0;
 
+  const fx = stores.includes('mouser') && mouserEnabled() ? await usdToJod() : null;
   const offers = await Promise.all(
-    stores.map(async (store): Promise<StoreOffer> => {
+    stores.filter((s) => s !== 'mouser' || mouserEnabled()).map(async (store): Promise<StoreOffer> => {
+      if (store === 'mouser') {
+        const q = MOUSER_QUERY[part.model] ?? query;
+        const { hits, error } = await searchMouser(q);
+        const relevant = hits.filter((h) => mouserRelevant(h, part.model, part.name)).sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.price_usd - b.price_usd);
+        if (!relevant.length) {
+          if (error) errors.push(`Mouser: ${error}`);
+          return { store, label: 'Mouser', price_jod: '0.00', product_url: `${STORE_META.mouser.url}${encodeURIComponent(q)}`, availability: 'not_found', is_estimate: true, note: `Mouser: no matching product for "${q}"${error ? ` (${error})` : ''}.` };
+        }
+        liveHits += 1;
+        const best = relevant[0];
+        return {
+          store,
+          label: 'Mouser',
+          price_jod: round(best.price_usd * (fx?.rate ?? 0.709), 2).toFixed(2),
+          product_url: best.url,
+          availability: best.stock > 0 ? 'in_stock' : 'out_of_stock',
+          is_estimate: false,
+          note: `Live from Mouser API: ${best.manufacturer} ${best.mpn}, $${best.price_usd.toFixed(2)} × ${(fx?.rate ?? 0.709).toFixed(3)} (${fx?.source ?? 'JOD peg'}), stock ${best.stock}. Excludes shipping and customs.${best.datasheet ? ` Datasheet: ${best.datasheet}` : ''}`,
+        };
+      }
       if (!LIVE_STORES.includes(store)) {
         return estimateOffer(store, part.priceJod, query, 'Estimate: this marketplace blocks automated price lookup. Open the link to confirm.');
       }
@@ -325,29 +471,27 @@ export async function searchPart(
     }),
   );
 
-  return { query, offers, live_hits: liveHits, errors };
+  return { query, offers: offers.filter((o) => o.availability !== 'not_found'), live_hits: liveHits, errors };
 }
 
 /**
  * Choose the offer the agent should quote for a shop in Jordan:
- * 1. cheapest live offer that is in stock at a local store,
- * 2. cheapest live offer with unknown stock,
- * 3. cheapest local-store estimate (no import wait),
- * 4. cheapest global estimate (cheaper, but weeks of shipping).
- * Global offers always stay visible as alternatives on the approval screen.
+ * 1. a live, in-stock offer from a local store (when their sites allow lookups),
+ * 2. otherwise the cheapest of: local-store estimates and live in-stock
+ *    Mouser offers (real API price, imported),
+ * 3. otherwise the cheapest global-marketplace estimate.
+ * Every other offer stays visible so the owner can switch store per item.
  */
 export function pickOffer(offers: StoreOffer[]): StoreOffer | null {
   const byPrice = (a: StoreOffer, b: StoreOffer) => Number(a.price_jod) - Number(b.price_jod);
-  const tiers = [
-    offers.filter((o) => !o.is_estimate && o.availability === 'in_stock'),
-    offers.filter((o) => !o.is_estimate && o.availability === 'unknown'),
-    offers.filter((o) => o.is_estimate && LIVE_STORES.includes(o.store)),
-    offers.filter((o) => o.is_estimate),
-  ];
-  for (const tier of tiers) {
-    if (tier.length) return tier.slice().sort(byPrice)[0];
-  }
-  return null;
+  const localLive = offers.filter((o) => LIVE_STORES.includes(o.store) && !o.is_estimate && o.availability !== 'out_of_stock');
+  if (localLive.length) return localLive.slice().sort(byPrice)[0];
+  const middle = offers.filter(
+    (o) => (LIVE_STORES.includes(o.store) && o.is_estimate) || (o.store === 'mouser' && !o.is_estimate && o.availability === 'in_stock'),
+  );
+  if (middle.length) return middle.slice().sort(byPrice)[0];
+  const rest = offers.filter((o) => o.store !== 'mouser' || !o.is_estimate);
+  return rest.slice().sort(byPrice)[0] ?? null;
 }
 
 /** Diagnostic: what a store's public search page looks like from the server. */

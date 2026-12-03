@@ -140,6 +140,8 @@ export const PERIPHERALS: Record<string, PeripheralSpec> = {
   'ESP-NOW': { supply_v: [0, 99], current_ma: 0, output_logic_v: null, input_max_v: null, iface: 'none', signals: [], requires: 'esp32' },
   'LORA-915': { supply_v: [3.3, 5.5], current_ma: 120, output_logic_v: 3.3, input_max_v: 5.5, iface: 'uart', signals: [{ name: 'TX', kind: 'uart_rx' }, { name: 'RX', kind: 'uart_tx' }] },
   NRF24L01: { supply_v: [1.9, 3.6], current_ma: 15, output_logic_v: 3.3, input_max_v: 5, iface: 'spi', signals: [{ name: 'CE', kind: 'digital_out' }, { name: 'CSN', kind: 'digital_out' }] },
+  'PUMP-5V': { supply_v: [4.5, 6], current_ma: 450, output_logic_v: null, input_max_v: 5.5, iface: 'digital', signals: [{ name: 'MOSFET_IN', kind: 'digital_out' }] },
+  'PUMP-12V': { supply_v: [10, 13], current_ma: 0, output_logic_v: null, input_max_v: 5.5, iface: 'digital', signals: [{ name: 'MOSFET_IN', kind: 'digital_out' }] },
   'PCA9685': { supply_v: [2.3, 5.5], current_ma: 10, output_logic_v: null, input_max_v: 5.5, iface: 'i2c', signals: I2C },
 };
 

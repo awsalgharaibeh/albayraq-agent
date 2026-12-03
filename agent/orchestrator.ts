@@ -121,54 +121,76 @@ function geminiKey(): string | null {
   return key && key !== 'MY_GEMINI_API_KEY' && key.trim().length >= 10 ? key : null;
 }
 
-async function geminiUnderstand(text: string): Promise<Partial<Understanding> | null> {
+export const LLM_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const EXTRA_ROLE_OPTIONS = ['pump', 'servo', 'camera', 'gripper', 'flame_sensor', 'distance_sensor', 'line_sensor', 'imu', 'telemetry', 'encoders'];
+
+interface LlmIntake {
+  in_scope: boolean;
+  robot_type: RobotType | null;
+  budget_jod: number | null;
+  extra_roles: string[];
+  bluetooth: boolean;
+  reasoning: string;
+}
+
+/**
+ * LLM intake (Gemini). Reads any request, including ones the rules have never
+ * seen, and maps it to the closest archetype plus extra subsystems. The
+ * deterministic engine still does every number, price and check.
+ */
+async function geminiUnderstand(text: string): Promise<LlmIntake | null> {
   const key = geminiKey();
   if (!key) return null;
   try {
     // Loaded lazily so the agent (and its tests) run without the SDK or a key.
     const { GoogleGenAI, Type } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey: key });
-    const types = ROBOT_BLUEPRINTS.map((b) => b.value);
-    const prompt = `You are the intake step of a robotics quoting agent for electronics shops in Jordan.
-Read the customer request (often Jordanian Arabic) and extract:
-- robot_type: one of ${types.join(', ')}, or "unknown" if it is not clear.
-- budget_jod: the maximum budget in Jordanian dinars as a number, or 0 if none is given. Convert USD with 1 USD = 0.709 JOD.
-- bluetooth / wifi / camera: true if the customer asks for it.
-Examples: "بدي روبوت متبع خط بأقل من 60 دينار" -> line_follower, 60. "بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40" -> rc_car, 40, bluetooth. "روبوت بيبعد عن الحيطان لمشروع تخرج" -> obstacle_avoider, 0.
-Request: """${text.slice(0, 600)}"""`;
+    const types = ROBOT_BLUEPRINTS.map((b) => `${b.value} (${b.label})`);
+    const prompt = `You are the intake step of a quoting agent used by electronics shops in Jordan.
+A shop owner typed a customer's request, often in Jordanian Arabic. Decide:
+- in_scope: true if the customer wants a robot or a moving/automated electronics project; false for unrelated products (laptops, phones, furniture...).
+- robot_type: the closest archetype from this list, or "custom" for a general two-wheel mobile robot: ${types.join(', ')}.
+- budget_jod: the maximum budget in Jordanian dinars (1 USD = 0.709 JOD), or 0 if no budget is stated. Never invent a budget.
+- extra_roles: subsystems the request needs beyond the archetype, chosen only from: ${EXTRA_ROLE_OPTIONS.join(', ')}.
+- bluetooth: true if it must be controlled from a phone.
+- reasoning: one short English sentence explaining the mapping.
+Examples: "بدي روبوت متبع خط بأقل من 60 دينار" -> line_follower, 60. "بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40" -> rc_car, 40, bluetooth. "روبوت بيبعد عن الحيطان لمشروع تخرج" -> obstacle_avoider, 0. "robot that waters plants, 70 JD" -> custom, 70, extra_roles [pump].
+Request: """${text.slice(0, 800)}"""`;
     const response = await Promise.race([
       ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+        model: LLM_MODEL,
         contents: prompt,
         config: {
+          temperature: 0,
+          // Intake is a classification task: no thinking tokens, lower cost and latency.
+          thinkingConfig: { thinkingBudget: 0 },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              robot_type: { type: Type.STRING, enum: [...types, 'unknown'] },
+              in_scope: { type: Type.BOOLEAN },
+              robot_type: { type: Type.STRING, enum: ROBOT_BLUEPRINTS.map((b) => b.value) },
               budget_jod: { type: Type.NUMBER },
+              extra_roles: { type: Type.ARRAY, items: { type: Type.STRING, enum: EXTRA_ROLE_OPTIONS } },
               bluetooth: { type: Type.BOOLEAN },
-              wifi: { type: Type.BOOLEAN },
-              camera: { type: Type.BOOLEAN },
+              reasoning: { type: Type.STRING },
             },
-            required: ['robot_type', 'budget_jod'],
+            required: ['in_scope', 'robot_type', 'budget_jod', 'extra_roles', 'bluetooth', 'reasoning'],
           },
         },
       }),
-      new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 7000)),
+      new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 9000)),
     ]);
     if (!response || !('text' in response) || !response.text) return null;
     const parsed = JSON.parse(response.text) as Record<string, unknown>;
-    const type = String(parsed.robot_type ?? 'unknown');
+    const type = String(parsed.robot_type ?? '');
     return {
-      robot_type: types.includes(type as RobotType) ? (type as RobotType) : null,
+      in_scope: parsed.in_scope !== false,
+      robot_type: ROBOT_BLUEPRINTS.some((b) => b.value === type) ? (type as RobotType) : null,
       budget_jod: Number(parsed.budget_jod) > 0 ? Math.round(Number(parsed.budget_jod)) : null,
-      extras: {
-        bluetooth: Boolean(parsed.bluetooth),
-        wifi: Boolean(parsed.wifi),
-        camera: Boolean(parsed.camera),
-        graduation_project: false,
-      },
+      extra_roles: Array.isArray(parsed.extra_roles) ? (parsed.extra_roles as string[]).filter((r) => EXTRA_ROLE_OPTIONS.includes(r)) : [],
+      bluetooth: Boolean(parsed.bluetooth),
+      reasoning: String(parsed.reasoning ?? '').slice(0, 300),
     };
   } catch {
     return null;
@@ -548,24 +570,26 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
   // 1. Understand the goal.
   let started = Date.now();
   const rules = understandRequest(run.request);
-  let u = { ...rules };
+  let u = { ...rules, extras: { ...rules.extras }, extra_roles: [...rules.extra_roles] };
+  const llm = await geminiUnderstand(run.request);
   let usedLlm = false;
-  if ((!u.robot_type || !u.budget_jod) && geminiKey()) {
-    const llm = await geminiUnderstand(run.request);
-    if (llm) {
-      usedLlm = true;
-      u = {
-        ...u,
-        robot_type: u.robot_type ?? llm.robot_type ?? null,
-        budget_jod: u.budget_jod ?? llm.budget_jod ?? null,
-        extras: { ...u.extras, bluetooth: u.extras.bluetooth || Boolean(llm.extras?.bluetooth) },
-      };
-      u.missing = [...(u.robot_type ? [] : ['robot_type' as const]), ...(u.budget_jod ? [] : ['budget' as const])];
+  if (llm) {
+    usedLlm = true;
+    // Numbers the rules read from explicit currency/cues win; the LLM fills gaps
+    // and decides the archetype when the rules had no specific match.
+    const rulesSpecific = rules.robot_type && rules.robot_type !== 'custom';
+    u.robot_type = rulesSpecific ? rules.robot_type : llm.robot_type ?? rules.robot_type;
+    u.budget_jod = rules.budget_jod ?? llm.budget_jod;
+    u.extra_roles = [...new Set([...rules.extra_roles, ...llm.extra_roles])];
+    u.extras.bluetooth = rules.extras.bluetooth || llm.bluetooth;
+    u.out_of_scope = rules.out_of_scope || !llm.in_scope;
+    if (llm.reasoning) {
+      u.assumptions_en = [...u.assumptions_en, `LLM: ${llm.reasoning}`];
     }
   }
   if (overrides.robot_type) u.robot_type = overrides.robot_type;
   if (overrides.budget_jod && overrides.budget_jod > 0) u.budget_jod = Math.round(overrides.budget_jod);
-  u.missing = [...(u.robot_type ? [] : ['robot_type' as const]), ...(u.budget_jod ? [] : ['budget' as const])];
+  u.missing = u.out_of_scope ? [] : [...(u.robot_type ? [] : ['robot_type' as const]), ...(u.budget_jod ? [] : ['budget' as const])];
   run.understanding = u;
 
   const typeLabel = u.robot_type ? robotBlueprint(u.robot_type).label : null;
@@ -575,14 +599,36 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
     title_ar: 'فهم الطلب',
     decided_en: u.robot_type
       ? `Robot type: ${typeLabel}. Budget: ${u.budget_jod ? `${u.budget_jod} JD` : 'not given'}.${u.extras.bluetooth ? ' Needs phone/Bluetooth control.' : ''}${u.owned_hints.length ? ` Customer already owns: ${u.owned_hints.join(', ')}.` : ''}`
-      : 'Robot type is not clear yet.',
+      : u.out_of_scope ? 'Not a robot request.' : 'Robot type is not clear yet.',
     decided_ar: u.robot_type
       ? `نوع الروبوت: ${robotLabel(u.robot_type, 'ar')}. الميزانية: ${u.budget_jod ? `${u.budget_jod} دينار` : 'مش محددة'}.${u.extras.bluetooth ? ' بدو تحكم من التلفون/بلوتوث.' : ''}${u.owned_hints.length ? ` الزبون عنده: ${u.owned_hints.map((r) => roleLabel(r, 'ar')).join('، ')}.` : ''}`
-      : 'نوع الروبوت مش واضح لسا.',
-    based_on: `Keywords: ${u.matched_keywords.join(', ') || 'none'}; language: ${u.language}`,
-    tool: usedLlm ? 'Gemini (intake) + Jordanian-Arabic rules' : 'Jordanian-Arabic rules',
-    output: JSON.stringify({ robot_type: u.robot_type, budget_jod: u.budget_jod, extras: u.extras }),
+      : u.out_of_scope ? 'الطلب مش روبوت.' : 'نوع الروبوت مش واضح لسا.',
+    based_on: `Keywords: ${u.matched_keywords.join(', ') || 'none'}; language: ${u.language}${u.assumptions_en.length ? `; ${u.assumptions_en.join(' ')}` : ''}`,
+    tool: usedLlm ? `LLM ${LLM_MODEL} (intake) + Jordanian-Arabic rules` : 'Jordanian-Arabic rules (LLM not configured)',
+    output: JSON.stringify({ robot_type: u.robot_type, budget_jod: u.budget_jod, extra_roles: u.extra_roles, extras: u.extras }),
   }, started);
+  const last = run.trace[run.trace.length - 1];
+  if (u.assumptions_ar.length && u.robot_type) last.decided_ar += ` ${u.assumptions_ar.join(' ')}`;
+  if (u.assumptions_en.length && u.robot_type) last.decided_en += ` ${u.assumptions_en.filter((a) => !a.startsWith('LLM:')).join(' ')}`;
+
+  if (u.out_of_scope) {
+    run.status = 'needs_input';
+    run.question_ar = 'هاد الطلب مش روبوت. أنا بجهّز عروض أسعار لروبوتات ومشاريع إلكترونية متحركة بس. احكيلي شو الروبوت المطلوب وقديش الميزانية.';
+    run.question_en = 'This request is not a robot. I prepare quotes for robots and moving electronics projects only. Tell me the robot and the budget.';
+    run.messages.push({ from: 'agent', text: run.question_ar, text_en: run.question_en, at: new Date().toISOString() });
+    step(run, {
+      step: 'approval',
+      title_en: 'Out of scope',
+      title_ar: 'الطلب خارج نطاق الوكيل',
+      decided_en: 'Not a robot request, so nothing was searched or priced.',
+      decided_ar: 'الطلب مش روبوت، فما بحثت ولا سعّرت إشي.',
+      based_on: 'Scope rule: robots and moving electronics projects only',
+      tool: usedLlm ? `LLM (${LLM_MODEL})` : null,
+      output: run.question_en,
+    }, Date.now());
+    saveRun(run);
+    return run;
+  }
 
   if (u.missing.length) {
     const q = understandRequest(run.request);
@@ -659,6 +705,16 @@ async function execute(run: AgentRun, overrides: { budget_jod?: number | null; r
       extra.added_by_agent = 'Customer asked for phone control';
       run.items.push(extra);
     }
+  }
+  // Subsystems the request implies beyond the archetype (pump, pen servo, camera…).
+  for (const role of u.extra_roles) {
+    if (run.items.some((i) => i.role === role)) continue;
+    const pool = PART_CATALOG[role] ?? [];
+    const part = pool.slice().sort((a, b) => a.priceJod - b.priceJod)[0];
+    if (!part) continue;
+    const extra = itemFromCatalog(part, role, 1);
+    extra.added_by_agent = `Request implies ${role.replace('_', ' ')}`;
+    run.items.push(extra);
   }
   const belowFloor = budget < blueprint.minBudgetJod;
   step(run, {
@@ -824,6 +880,20 @@ export function decideRun(id: string, decision: 'approved' | 'rejected', note = 
   }, Date.now());
   saveRun(run);
   return run;
+}
+
+export function recordVerification(run: AgentRun, ok: boolean, lines: string[]) {
+  step(run, {
+    step: 'export',
+    title_en: ok ? 'Quote package built and verified' : 'Quote package verification found problems',
+    title_ar: ok ? 'تجهيز حزمة العرض والتأكد منها' : 'التحقق من حزمة العرض لقى مشاكل',
+    decided_en: ok ? `Re-opened every file: ${lines.length} checks passed.` : `Some checks failed: ${lines.filter((l) => l.startsWith('✗')).join('; ')}`,
+    decided_ar: ok ? `فتحت كل ملف من جديد وتأكدت منه: ${lines.length} فحوصات ناجحة (عدد القطع والمجموع، ملف الطباعة، أطراف الكود، المخطط، التقرير).` : `في فحوصات فشلت: ${lines.filter((l) => l.startsWith('✗')).join('؛ ')}`,
+    based_on: 'Quote & design exporter output, re-read from the ZIP',
+    tool: 'Quote & design exporter',
+    output: lines.join(' | '),
+  }, Date.now());
+  saveRun(run);
 }
 
 export function recordExport(run: AgentRun, file: string) {

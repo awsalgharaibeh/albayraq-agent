@@ -1,122 +1,109 @@
-<div align="center">
+# Albayraq · البيرق — robotics quoting agent for small shops
 
-# 🚀 [**OPEN THE LIVE WEBSITE →**](https://albayraq-robotics-studio.onrender.com)
+**Live:** https://albayraq-robotics-studio-0v67.onrender.com
+*(free hosting: the first visit after a quiet period can take up to a minute to wake up)*
 
-### 👉 **[albayraq-robotics-studio.onrender.com](https://albayraq-robotics-studio.onrender.com)** 👈
+An electronics shop owner types a customer's request as heard, in Jordanian Arabic or English
+(`بدي روبوت متبع خط بأقل من 60 دينار`). The agent plans the robot, picks parts inside the budget,
+prices them, checks that they work together, swaps the ones that don't, draws the wiring, writes
+starter code and designs a printable chassis. **It then stops and waits for the owner.** Only after
+the owner approves does it export the quote package and verify it.
 
-[![Open the live app](https://img.shields.io/badge/%E2%96%B6%20OPEN%20THE%20LIVE%20APP-CLICK%20HERE-FF4D00?style=for-the-badge&logo=render&logoColor=white)](https://albayraq-robotics-studio.onrender.com)
-
-<sub>Free-tier hosting may take a few seconds to wake on the first visit.</sub>
-
-</div>
+> صاحب المحل بيكتب طلب الزبون بالعامية، والوكيل بيجهز عرض سعر كامل ومفحوص، وبيوقف لموافقة صاحب المحل قبل أي تصدير.
 
 ---
 
-# Albayraq Robotics Blueprint Studio
+## Try it first (2 minutes)
 
-Describe a robot in one sentence and get a complete, budget-aware build:
-a bill of materials priced in **Jordanian Dinars (JOD)**, a pin-validated wiring
-plan, starter firmware, a parametric 3D-printable chassis, and a cost roll-up.
+Open the live link, paste a request, press **جهّز العرض**.
 
-## What it does
+| # | Request (paste as is) | What you should see |
+|---|---|---|
+| **1 — start here** | `بدي روبوت متبع خط بأقل من 60 دينار` | Line follower, 8 parts, just under 60 JD. Checks tab: PWM limited to protect 6 V motors, a 5 V→3.3 V divider for the ultrasonic echo. Approve → downloads unlock → "Agent steps" ends with *Quote package built and verified*. |
+| 2 | `روبوت بيبعد عن الحيطان لمشروع تخرج` | No budget given → the agent **asks** instead of searching. Answer `45`. |
+| 3 | `بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40` | Adds a Bluetooth module, **swaps** the 4×AA pack for a 2×18650 pack (the 5 V regulator would drop out), and if the total ends up slightly over 40 JD it flags it and offers a one-click fix instead of hiding it. |
+| 4 | `I need a robot that waters my plants, budget 70 JD` | Unseen type → general mobile base **plus a pump** wired through a MOSFET, with a `pumpFor()` function in the code. |
+| 5 | `بدي لابتوب للجامعة بـ 500 دينار` | Politely refused: not a robot. |
 
-- **19 robot archetypes** — line follower, obstacle avoider, patio/field rover,
-  robotic arm, balancing bot, quadcopter, **sumo robot**, **combat/fight robot**,
-  maze solver, soccer robot, hexapod, quadruped, underwater ROV, vision tracker,
-  delivery robot, fire fighter, solar bot, humanoid, and a custom prototype.
-- **Budget-first planning** — choose a ceiling in JOD and the planner allocates
-  that budget across the parts that matter for the selected robot type. It does
-  not simply pick the cheapest part; it spends headroom on capability.
-- **Four budget tiers** — Starter (<75 JD), Maker (75–160 JD), Advanced
-  (160–350 JD), and Competition (350+ JD). Higher tiers unlock stronger
-  controllers, sensors, drivetrains, armor, and weapon systems.
-- **Owned-parts credit** — tick the parts already on your bench. They stay in the
-  BOM but are excluded from the cash total, so the plan only asks you to buy
-  what you actually need.
-- **Cheapest-store pricing** — every part is compared across the stores you
-  select and evaluated at the cheapest offer. Curated JOD estimates, with a
-  direct lookup link per store.
-- **Complete build artifacts** — specification, BOM, electrical schematic,
-  firmware bundles, mechanical/STL output, cost report, and documentation.
+All 15 Jordanian-Arabic test requests and 9 unseen/edge inputs are in
+[`agent/scenarios.json`](agent/scenarios.json).
 
-## Budget model
+## Run it locally
 
-| Tier | Ceiling | Part target | Typical unlocks |
-| --- | --- | --- | --- |
-| Starter | < 75 JD | Entry | Reliable controller, proven sensors, printed chassis |
-| Maker | 75–160 JD | Balanced | ESP32/STM32, encoder feedback, radio telemetry |
-| Advanced | 160–350 JD | Performance | Camera/LiDAR, metal chassis/armor, high-torque servos |
-| Competition | 350+ JD | Competition | Edge AI, brushless drive/weapons, redundant power |
-
-The chassis print is reserved from the same ceiling before parts are planned, so
-the projected total stays inside the budget whenever the selected archetype can
-be built at that level. If the ceiling is below the archetype's recommended
-floor, the report says so instead of silently overshooting.
-
-
-## The quoting agent (competition build)
-
-The site is the agent: the home page takes the request and **/agent** shows the result. A shop owner types a customer request as heard,
-in Jordanian Arabic or English (`بدي روبوت متبع خط بأقل من 60 دينار`), and the agent:
-
-1. **Understands the goal.** Robot type, budget in JOD (digits, Arabic digits or spoken
-   numbers like `ميه وخمسين`), phone/Bluetooth needs, parts the customer already owns.
-   If the budget or type is missing it **stops and asks** instead of guessing.
-   Gemini is used only to fill gaps when `GEMINI_API_KEY` is set; the rules always run.
-2. **Plans subsystems and splits the budget** at local price levels.
-3. **Tool 1: store & spec search.** Live lookups at Mikroelektron and Waslleh
-   (WooCommerce / Shopify / schema.org adapters, 4.5 s timeout, 6 h cache), labelled
-   estimates plus search links for Temu, Alibaba and Amazon. Prefers in-stock local offers.
-4. **Checks & designs.** Driver voltage and current against battery and motors, motor
-   over/under-voltage (caps PWM in the code), regulator dropout and 5 V load, logic levels
-   (adds dividers), pin and ADC count, servo driver type, multirotor frame/prop/ESC/receiver
-   rules, and budget. Failing parts are **swapped automatically**, one fix at a time, power first,
-   and every swap is re-priced. Then it allocates pins, draws the wiring and writes starter code
-   from the same pin map, and designs a **printable chassis** sized around the chosen parts
-   (board hole patterns, motor brackets, wheel/caster height, battery bay, sensor mounts),
-   with a 3-D preview of the whole robot and an STL file.
-5. **Stops for the owner.** The approval screen shows every part, price, store link, live vs.
-   estimate, total vs. budget and every check. The owner can change quantities, stores or parts,
-   then approve or reject.
-6. **Tool 2: quote & design exporter**, unlocked only after approval (`403` before): parts list
-   with links (CSV), wiring schematic (SVG + CSV), starter code, chassis STL, cost report (HTML),
-   or all as a ZIP.
-
-Every step is logged in a trace (what was decided, based on what, which tool, what it returned).
+**Requirements:** Node.js 22 or newer, npm. No database. Keys are optional.
 
 ```bash
-npm run test:agent                           # 15 Jordanian-Arabic scenarios, end to end
-LIVE_STORE_SEARCH=off npm run test:agent     # offline (estimates only)
-```
-
-Code: `agent/understand.ts` (Arabic intake), `agent/stores.ts` (Tool 1), `agent/engine.ts`
-(compatibility + wiring), `agent/codegen.ts`, `agent/exporter.ts` (Tool 2),
-`agent/mechanical.ts` + `agent/geometry.ts` (chassis and 3-D model), `agent/orchestrator.ts` (the loop), `agent/scenarios.json` (test set).
-Diagnostic endpoint for the live store search: `/api/v1/tools/store-search?model=L298N`.
-
-## Run locally
-
-**Prerequisites:** Node.js 20+
-
-```bash
+git clone https://github.com/awsalgharaibeh/albayraq-agent.git
+cd albayraq-agent
 npm install --legacy-peer-deps
-npm run dev
+cp .env.example .env          # optional: add GEMINI_API_KEY / MOUSER_API_KEY
+npm run dev                   # → http://localhost:3000
 ```
 
-The Express API and Vite frontend start together. Set `GEMINI_API_KEY` in
-`.env.local` to enable AI-assisted specification text; the deterministic planner
-works without it.
+Production build: `npm run build && NODE_ENV=production npm start`.
 
-Useful scripts:
+**Check everything in one command** (no browser, no keys, no internet needed):
 
 ```bash
-npm run lint     # TypeScript check
-npm run build    # production build
-npm run start    # run the built server
+LIVE_STORE_SEARCH=off npm run test:agent
 ```
 
-## Stack
+It runs the 15 scenarios end to end (understand → plan → search → check/fix → approve →
+export → verify) and the 9 unseen inputs, and prints a pass/fail line for each.
 
-React + Vite + TypeScript on the frontend, Express on the server, with a
-deterministic robotics catalog and budget planner in `server.ts` and
-`src/lib/robotics.ts`.
+### Keys (optional)
+
+| Variable | What it enables | Without it |
+|---|---|---|
+| `GEMINI_API_KEY` | LLM intake (`gemini-2.5-flash`) for requests the rules have never seen | Jordanian-Arabic rule engine only |
+| `MOUSER_API_KEY` | Live price, stock and datasheet from the Mouser Search API | Local-store estimates with search links |
+| `LIVE_STORE_SEARCH=off` | Skips local store websites (useful offline) | Tries them; they currently block bots |
+
+Keys go in `.env` locally or in the host's environment settings — never in the code.
+
+### If the internet or an API fails during a demo
+
+Nothing breaks: every external call has a timeout and a fallback. Without the LLM the rules
+handle the request; without Mouser the quote uses local estimates and says so. For a fully
+offline demo run locally with `LIVE_STORE_SEARCH=off` and no keys.
+
+## How it works
+
+```
+request ─► 1 understand (rules + Gemini) ─► missing budget/type? ─► ask the owner
+          2 plan subsystems & split budget
+          3 Tool 1: store & spec search  (Mouser API, FX rate API, local stores)
+          4 fit budget with real prices
+          5 check compatibility ─► auto-fix one problem at a time, re-check
+          6 design: pins, wiring, starter code, printable chassis
+          7 ■ STOP — owner approves / edits / rejects
+          8 Tool 2: export quote package ─► re-open and verify every file
+```
+
+| Folder | |
+|---|---|
+| `agent/understand.ts` | Jordanian-Arabic intake: robot type, budget (digits, Arabic digits, spoken numbers), extra subsystems, scope |
+| `agent/orchestrator.ts` | The agent loop, LLM intake, budget fitting, fix loop, trace, approval |
+| `agent/stores.ts` | Tool 1: Mouser API, exchange-rate API, local store adapters |
+| `agent/engine.ts`, `agent/specs.ts` | Compatibility checks with fixes, pin allocation, wiring |
+| `agent/codegen.ts` | Starter firmware from the same pin map |
+| `agent/mechanical.ts`, `agent/geometry.ts` | Parametric chassis, STL, 3-D assembly |
+| `agent/exporter.ts` | Tool 2: CSV, SVG, code, STL, HTML report, ZIP + verification |
+| `src/` | React web interface (Arabic first) |
+| `server.ts` | Express API |
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/v1/agent/runs` `{ "message": "..." }` | start a run |
+| POST | `/api/v1/agent/runs/:id/answer` `{ "message": "45" }` | answer the agent's question |
+| PATCH | `/api/v1/agent/runs/:id/items` `{ "edits": [...] }` | owner edits (quantity, store, swap, remove) |
+| POST | `/api/v1/agent/runs/:id/approve` · `/reject` | **human approval point** |
+| GET | `/api/v1/agent/runs/:id/export/:kind` | downloads — `403` until approved |
+| GET | `/api/v1/tools/store-search?model=L298N` | run Tool 1 on one part |
+
+## Documents
+
+- [Technical description](docs/TECHNICAL.md) — architecture, tools, LLM choice, approval point, what was and wasn't built, monthly cost.
+- [Data source statement](docs/DATA.md)
