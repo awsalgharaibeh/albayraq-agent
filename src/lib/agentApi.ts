@@ -80,7 +80,18 @@ export interface AgentRunView {
     notes_en: string[];
     notes_ar: string[];
   } | null;
-  code: { filename: string; content: string; libraries: string[]; upload_steps: string[] } | null;
+  code: {
+    filename: string;
+    content: string;
+    libraries: string[];
+    upload_steps: string[];
+    toolchain?: {
+      board: { name: string; board_manager_url: string | null; core_install: string | null; fqbn: string | null; steps_en: string[]; steps_ar: string[] };
+      libraries: Array<{ name: string; builtin: boolean; manager_name: string | null; url: string; pio: string | null; install: string | null; note_en: string; note_ar: string }>;
+      platformio_ini: string | null;
+      arduino_cli: string[];
+    };
+  } | null;
   trace: AgentStep[];
   summary_ar: string;
   summary_en: string;

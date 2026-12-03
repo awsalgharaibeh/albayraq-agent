@@ -11,6 +11,7 @@ export interface CodeFile {
   content: string;
   libraries: string[];
   upload_steps: string[];
+  toolchain?: import('./libraries.ts').Toolchain;
 }
 
 function pinLiteral(pin: string, family: Wiring['family']): string {
@@ -87,7 +88,7 @@ function distanceBlock(items: QuoteItem[], wiring: Wiring): { includes: string; 
       decls: 'Adafruit_VL53L0X tof;\n',
       setup: '  Wire.begin();\n  if (!tof.begin()) Serial.println("VL53L0X not found - check SDA/SCL");\n',
       fn: `float readDistanceCm() {\n  VL53L0X_RangingMeasurementData_t m;\n  tof.rangingTest(&m, false);\n  return m.RangeStatus == 4 ? 400.0 : m.RangeMilliMeter / 10.0;\n}\n`,
-      libs: ['Adafruit_VL53L0X'],
+      libs: ['Adafruit_VL53L0X', 'Wire (built in)'],
     };
   }
   return {
@@ -166,7 +167,7 @@ function behaviour(type: RobotType, items: QuoteItem[], wiring: Wiring) {
             : '  Serial2.begin(9600);\n',
       fns: `// Commands match common "Bluetooth RC Car" phone apps:\n// F B L R = drive, S = stop, 0-9 = speed, q = full speed.\nvoid handle(char c) {\n  lastCommand = millis();\n  if (c >= '0' && c <= '9') { speedPwm = map(c - '0', 0, 9, MAX_PWM / 4, MAX_PWM); return; }\n  if (c == 'q') { speedPwm = MAX_PWM; return; }\n  switch (c) {\n    case 'F': drive(speedPwm, speedPwm); break;\n    case 'B': drive(-speedPwm, -speedPwm); break;\n    case 'L': drive(-speedPwm, speedPwm); break;\n    case 'R': drive(speedPwm, -speedPwm); break;\n    case 'G': drive(speedPwm / 3, speedPwm); break;   // forward-left\n    case 'I': drive(speedPwm, speedPwm / 3); break;   // forward-right\n    default: drive(0, 0);\n  }\n}\n`,
       loop: `  while (${port}.available()) handle((char)${port}.read());\n  if (millis() - lastCommand > FAILSAFE_MS) drive(0, 0);\n`,
-      libs: builtin ? ['BluetoothSerial (ESP32 core)'] : [],
+      libs: builtin ? ['BluetoothSerial (ESP32 core)'] : avrSoft ? ['SoftwareSerial (built in)'] : [],
     };
   }
 
@@ -375,7 +376,7 @@ void loop() {
     filename: `${slug(robotName)}.ino`,
     language: 'cpp',
     content,
-    libraries: [viaPca ? 'Adafruit PWM Servo Driver' : lib],
+    libraries: viaPca ? ['Adafruit PWM Servo Driver', 'Wire (built in)'] : [lib],
     upload_steps: ['Arduino IDE → select your board and port', `Library Manager → install ${viaPca ? 'Adafruit PWM Servo Driver' : lib}`, 'Upload, open Serial Monitor at 115200, send J0 90'],
   };
 }

@@ -562,27 +562,7 @@ export function AgentStudio() {
 
           {tab === 'wiring' && run.wiring ? <WiringTab run={run} ar={ar} t={t} /> : null}
 
-          {tab === 'code' && run.code ? (
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-white/10 bg-surface p-4 text-sm">
-                  <div className="mb-1 font-semibold">{t.upload}</div>
-                  <ol className="list-decimal space-y-1 ps-5 text-muted" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{run.code.upload_steps.map((s) => <li key={s}>{s}</li>)}</ol>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-surface p-4 text-sm">
-                  <div className="mb-1 font-semibold">{t.libraries}</div>
-                  <p className="text-muted" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{run.code.libraries.join(', ') || '—'}</p>
-                </div>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-white/10">
-                <div className="flex items-center justify-between bg-white/[0.04] px-4 py-2 text-xs text-faint">
-                  <span dir="ltr">{run.code.filename}</span>
-                  <button type="button" onClick={() => navigator.clipboard?.writeText(run.code!.content)} className="text-signal hover:underline cursor-pointer">{t.copy}</button>
-                </div>
-                <pre dir="ltr" className="max-h-[560px] overflow-auto bg-black/40 p-4 text-[12px] leading-relaxed text-muted">{run.code.content}</pre>
-              </div>
-            </div>
-          ) : null}
+          {tab === 'code' && run.code ? <CodeTab code={run.code} ar={ar} t={t} /> : null}
 
           {tab === 'design' && run.mechanical ? (
             <div className="space-y-4">
@@ -647,6 +627,94 @@ export function AgentStudio() {
           ) : null}
         </>
       ) : null}
+    </div>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard?.writeText(text);
+        setDone(true);
+        window.setTimeout(() => setDone(false), 1200);
+      }}
+      className="shrink-0 rounded border border-white/15 px-2 py-0.5 text-[11px] text-muted hover:text-ink cursor-pointer"
+    >
+      {done ? '✓' : label}
+    </button>
+  );
+}
+
+function CodeTab({ code, ar, t }: { code: NonNullable<AgentRunView['code']>; ar: boolean; t: (typeof T)['ar'] }) {
+  const tc = code.toolchain;
+  return (
+    <div className="space-y-4">
+      {tc ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-white/10 bg-surface p-4 text-sm space-y-2">
+            <div className="font-semibold">{ar ? '1. جهّز اللوحة' : '1. Set up the board'}: <span dir="ltr">{tc.board.name}</span></div>
+            <ol className="list-decimal space-y-1 ps-5 text-muted">{(ar ? tc.board.steps_ar : tc.board.steps_en).map((s) => <li key={s}>{s}</li>)}</ol>
+            {tc.board.board_manager_url ? (
+              <div className="flex items-center gap-2 rounded-md bg-black/30 px-2 py-1.5">
+                <code dir="ltr" className="min-w-0 flex-1 truncate text-[11px] text-signal">{tc.board.board_manager_url}</code>
+                <CopyButton text={tc.board.board_manager_url} label={t.copy} />
+              </div>
+            ) : null}
+          </div>
+          <div className="rounded-xl border border-white/10 bg-surface p-4 text-sm space-y-2">
+            <div className="font-semibold">{ar ? '2. ركّب المكتبات' : '2. Install the libraries'}</div>
+            {tc.libraries.length ? (
+              <ul className="space-y-2">
+                {tc.libraries.map((l) => (
+                  <li key={l.name} className="rounded-md border border-white/[0.06] px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-signal hover:underline" dir="ltr">
+                        {l.name}
+                        <ExternalLink className="size-3" />
+                      </a>
+                      <span className={cn('rounded px-1.5 text-[10px]', l.builtin ? 'bg-emerald-400/15 text-emerald-200' : 'bg-amber-400/15 text-amber-200')}>
+                        {l.builtin ? (ar ? 'موجودة جاهزة' : 'built in') : (ar ? 'بدها تركيب' : 'install')}
+                      </span>
+                    </div>
+                    {l.note_ar || l.note_en ? <div className="mt-0.5 text-xs text-muted">{ar ? l.note_ar : l.note_en}</div> : null}
+                    {!l.builtin && l.manager_name ? (
+                      <div className="mt-1 text-xs text-faint">
+                        {ar ? 'من Arduino IDE: Tools ← Manage Libraries ← ابحث عن' : 'Arduino IDE: Tools → Manage Libraries → search'} <span dir="ltr" className="font-mono text-ink">"{l.manager_name}"</span>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted">{ar ? 'ما في مكتبات إضافية، الكود بيشتغل على طول.' : 'No extra libraries; the code builds as is.'}</p>
+            )}
+          </div>
+        </div>
+      ) : null}
+      {tc && tc.arduino_cli.length ? (
+        <details className="rounded-xl border border-white/10 bg-surface p-4 text-sm">
+          <summary className="cursor-pointer font-semibold">{ar ? 'أوامر جاهزة (arduino-cli) — اختياري' : 'Ready commands (arduino-cli) — optional'}</summary>
+          <div className="mt-2 flex items-start gap-2">
+            <pre dir="ltr" className="min-w-0 flex-1 overflow-auto rounded-md bg-black/40 p-3 text-[11.5px] text-muted">{tc.arduino_cli.join('\n')}</pre>
+            <CopyButton text={tc.arduino_cli.join('\n')} label={t.copy} />
+          </div>
+          {tc.platformio_ini ? <p className="mt-2 text-xs text-faint">{ar ? 'ملف platformio.ini وملف LIBRARIES.md موجودين جوا ملف الـZIP بعد الموافقة.' : 'platformio.ini and LIBRARIES.md are included in the ZIP after approval.'}</p> : null}
+        </details>
+      ) : null}
+      <div className="rounded-xl border border-white/10 bg-surface p-4 text-sm">
+        <div className="mb-1 font-semibold">{ar ? '3. ارفع الكود' : '3. Upload'}</div>
+        <ol className="list-decimal space-y-1 ps-5 text-muted" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{code.upload_steps.map((s) => <li key={s}>{s}</li>)}</ol>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-white/10">
+        <div className="flex items-center justify-between bg-white/[0.04] px-4 py-2 text-xs text-faint">
+          <span dir="ltr">{code.filename}</span>
+          <CopyButton text={code.content} label={t.copy} />
+        </div>
+        <pre dir="ltr" className="max-h-[560px] overflow-auto bg-black/40 p-4 text-[12px] leading-relaxed text-muted">{code.content}</pre>
+      </div>
     </div>
   );
 }

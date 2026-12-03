@@ -8,6 +8,7 @@ import { getDesign, recordVerification, type AgentRun } from './orchestrator.ts'
 import { chassisStl } from './mechanical.ts';
 import { renderWiringSvg } from './wiringview.ts';
 import { renderAssemblySvg } from './render.ts';
+import { librariesMarkdown } from './libraries.ts';
 import { robotLabel } from '../src/lib/labels.ts';
 import type { Connection, Wiring } from './engine.ts';
 
@@ -238,11 +239,18 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
       const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[])
         .map((k) => buildExport(run, k))
         .filter(Boolean) as ExportFile[];
-      const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by the shop owner: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
-      const body = zip([
-        ...parts.map((p) => ({ name: p.filename, data: p.body })),
-        { name: 'README.txt', data: Buffer.from(readme, 'utf8') },
-      ]);
+      const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by the shop owner: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code?.toolchain ? '\nBoard package and libraries: see LIBRARIES.md (Arduino IDE) or open the folder in PlatformIO (platformio.ini).\n' : ''}${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
+      const files = parts.map((p) => {
+        // Arduino IDE wants each sketch inside a folder with the same name.
+        if (p.filename.endsWith('.ino')) return { name: `${p.filename.replace(/\.ino$/, '')}/${p.filename}`, data: p.body };
+        return { name: p.filename, data: p.body };
+      });
+      const tc = run.code?.toolchain;
+      if (tc) {
+        files.push({ name: 'LIBRARIES.md', data: Buffer.from(librariesMarkdown(tc, run.code!.filename), 'utf8') });
+        if (tc.platformio_ini) files.push({ name: 'platformio.ini', data: Buffer.from(tc.platformio_ini, 'utf8') });
+      }
+      const body = zip([...files, { name: 'README.txt', data: Buffer.from(readme, 'utf8') }]);
       return { filename: `${base}-package.zip`, contentType: 'application/zip', body };
     }
   }
@@ -292,7 +300,8 @@ export function verifyPackage(run: AgentRun): VerifyResult {
     return { ok: false, checks };
   }
   const entries = readZip(pkg.body);
-  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1;
+  const tc = run.code?.toolchain;
+  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1 + (tc ? 1 + (tc.platformio_ini ? 1 : 0) : 0);
   add(pkg.filename, entries.length === expected && entries.every((x) => x.crcOk), `${entries.length}/${expected} files, CRC ${entries.every((x) => x.crcOk) ? 'ok' : 'MISMATCH'}`);
   const byExt = (re: RegExp) => entries.find((x) => re.test(x.name));
 

@@ -19,6 +19,7 @@ import {
 import type { OwnedPart, RobotType, StoreName } from '../src/types.ts';
 import { robotLabel, roleLabel } from '../src/lib/labels.ts';
 import { generateCode, type CodeFile } from './codegen.ts';
+import { buildToolchain } from './libraries.ts';
 import { designMechanical, type MechanicalDesign } from './mechanical.ts';
 import { buildWiring, runChecks, type Check, type QuoteItem, type Wiring } from './engine.ts';
 import { wiringGuide, type NumberedWire, type WiringStep } from './wiringview.ts';
@@ -576,6 +577,9 @@ function designOutputs(run: AgentRun) {
   run.wiring = buildWiring(run.items);
   run.wiring_guide = run.wiring ? wiringGuide(run.wiring) : null;
   run.code = run.robot_type ? generateCode(run.robot_name, run.robot_type, run.items, run.wiring) : null;
+  if (run.code && run.wiring) {
+    run.code.toolchain = buildToolchain(run.wiring.family, run.code.libraries, run.code.filename.replace(/\.[^.]+$/, ''));
+  }
   if (run.robot_type) {
     const design = designMechanical(run.robot_type, run.items);
     designs.set(run.id, design);
