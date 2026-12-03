@@ -8,13 +8,17 @@ export function AppShell({ onNavigate, children, showNew = true }: { onNavigate:
   useDocumentLanguage(lang);
   const ar = lang === 'ar';
   return (
-    <div className="min-h-dvh bg-canvas text-ink" dir={ar ? 'rtl' : 'ltr'}>
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-canvas/90 backdrop-blur">
+    <div className="min-h-dvh text-ink" dir={ar ? 'rtl' : 'ltr'}>
+      <header className="sticky top-0 z-40 border-b border-signal/[0.12] bg-canvas/80 backdrop-blur-lg">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <button type="button" onClick={() => onNavigate('/')} className="cursor-pointer" aria-label={ar ? 'الرئيسية' : 'Home'}>
             <Logo />
           </button>
           <div className="flex items-center gap-2">
+            <span className="font-tech hidden items-center gap-2 rounded-lg border border-white/[0.08] px-3 py-2 text-[11px] text-muted md:inline-flex" dir="ltr">
+              <span className="led" />
+              AGENT · ONLINE
+            </span>
             {showNew ? (
               <button
                 type="button"

@@ -5,6 +5,24 @@ import { agentApi, type RunSummary } from '@/src/lib/agentApi';
 import { robotLabel } from '@/src/lib/labels';
 import { customerLink, setMode, setShopSettings, useMode, useShopLink, useShopSettings, type Experience, type Mode } from '@/src/lib/mode';
 import { cn } from '@/src/lib/utils';
+import { FlyingBird } from '@/src/components/brand/FlyingBird';
+
+const STATS = [
+  { n: '6', ar: 'متاجر بيقارن بينها', en: 'stores compared' },
+  { n: '10', ar: 'فحوصات توافق', en: 'compatibility checks' },
+  { n: '9', ar: 'ملفات جاهزة', en: 'ready files' },
+];
+
+function SectionLabel({ n, text }: { n: string; text: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="font-tech text-xs text-signal">{n}</span>
+      <span className="h-px w-8 bg-signal/40" />
+      <h2 className="text-sm font-semibold text-muted">{text}</h2>
+      <span className="h-px flex-1 bg-gradient-to-l from-transparent to-white/10" />
+    </div>
+  );
+}
 
 const EXAMPLES: Record<Mode, Array<{ img: string; ar: string; tag_ar: string; tag_en: string }>> = {
   shop: [
@@ -194,90 +212,145 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
           <Store className="size-5 shrink-0 text-signal" />
           <span>{c.fromShop(shopLink.shop_name)}</span>
         </div>
-      ) : (
-        <section className="fade-up mx-auto max-w-xl space-y-2 text-center">
-          <div className="text-xs text-faint">{c.who}</div>
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5">
-            {(['shop', 'maker'] as Mode[]).map((m) => {
-              const Icon = m === 'shop' ? Store : User;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMode(m)}
-                  className={cn('flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-all cursor-pointer', mode === m ? 'bg-signal text-signal-ink shadow-lg shadow-signal/20' : 'text-muted hover:bg-white/[0.05]')}
-                >
-                  <Icon className="size-5 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-bold">{c.modes[m].title}</span>
-                    <span className={cn('block truncate text-[11px]', mode === m ? 'text-signal-ink/70' : 'text-faint')}>{c.modes[m].desc}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+      ) : null}
 
-      <section key={mode} className="fade-up mx-auto max-w-3xl space-y-5 text-center">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/25 bg-signal/[0.07] px-3 py-1 text-xs text-signal">
-          <Sparkles className="size-3.5" />
-          {c.badge[mode]}
-        </span>
-        <h1 className="text-3xl font-bold leading-tight sm:text-5xl">
-          <span className="bg-gradient-to-l from-signal via-white to-signal bg-clip-text text-transparent">{c.title[mode]}</span>
-        </h1>
-        <p className="mx-auto max-w-2xl leading-relaxed text-muted">{c.lead[mode]}</p>
-        <div className="glass-card rounded-2xl p-3 text-start transition-colors focus-within:border-signal/40">
-          <textarea
-            dir="auto"
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                go(text);
-              }
-            }}
-            placeholder={c.placeholder[mode]}
-            className="w-full resize-none bg-transparent px-2 py-1 text-lg text-white placeholder:text-faint focus:outline-none"
-          />
-          <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
-            {mode === 'maker' ? (
-              <div className="space-y-2 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-faint">{c.experience}</span>
-                  {(['beginner', 'some', 'pro'] as Experience[]).map((e) => (
-                    <button key={e} type="button" onClick={() => setExp(exp === e ? null : e)} className={chip(exp === e)}>
-                      {c.exp[e]}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-faint">{c.solder}</span>
-                  <button type="button" onClick={() => setSolder(solder === true ? null : true)} className={chip(solder === true)}>{c.yes}</button>
-                  <button type="button" onClick={() => setSolder(solder === false ? null : false)} className={chip(solder === false)}>{c.no}</button>
-                </div>
-              </div>
-            ) : (
-              <span />
-            )}
-            <button
-              type="button"
-              disabled={text.trim().length < 3}
-              onClick={() => go(text)}
-              className="btn-glow ms-auto inline-flex items-center gap-2 rounded-xl bg-signal px-6 py-3 font-bold text-signal-ink disabled:opacity-40 cursor-pointer"
-            >
-              {c.go[mode]}
-              <Arrow className="size-4" />
-            </button>
+      <section key={mode} className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-10">
+        <div className="fade-up space-y-6">
+          <div className="-mb-2 flex justify-center lg:hidden">
+            <FlyingBird size={74} />
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-1 text-emerald-200">
+              <span className="led" />
+              {ar ? 'الوكيل جاهز' : 'Agent online'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/25 bg-signal/[0.07] px-3 py-1 text-signal">
+              <Sparkles className="size-3.5" />
+              {c.badge[mode]}
+            </span>
+          </div>
+          <h1 className="text-balance text-[2rem] font-extrabold leading-[1.3] sm:text-[2.6rem]">
+            <span className="bg-gradient-to-l from-signal via-white to-signal bg-clip-text text-transparent">{c.title[mode]}</span>
+          </h1>
+          <p className="max-w-xl text-[15px] leading-relaxed text-muted">{c.lead[mode]}</p>
+
+          {!shopLink ? (
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-faint">{c.who}</div>
+              <div className="inline-grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/20 p-1">
+                {(['shop', 'maker'] as Mode[]).map((m) => {
+                  const Icon = m === 'shop' ? Store : User;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMode(m)}
+                      className={cn('flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-start transition-all cursor-pointer', mode === m ? 'bg-signal text-signal-ink shadow-lg shadow-signal/20' : 'text-muted hover:bg-white/[0.05] hover:text-ink')}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold leading-tight">{c.modes[m].title}</span>
+                        <span className={cn('block truncate text-[10px]', mode === m ? 'text-signal-ink/70' : 'text-faint')}>{c.modes[m].desc}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#12050b]/80 shadow-2xl shadow-black/40 transition-colors focus-within:border-signal/45">
+            <div className="flex items-center justify-between border-b border-white/[0.07] bg-white/[0.03] px-4 py-2">
+              <div className="flex gap-1.5" dir="ltr">
+                <span className="size-2.5 rounded-full bg-[#ff6b6b]/70" />
+                <span className="size-2.5 rounded-full bg-[#ffd43b]/70" />
+                <span className="size-2.5 rounded-full bg-[#69db7c]/70" />
+              </div>
+              <span className="font-tech text-[11px] text-faint caret" dir="ltr">albayraq://agent/{mode}</span>
+            </div>
+            <div className="p-3">
+              <textarea
+                dir="auto"
+                rows={3}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    go(text);
+                  }
+                }}
+                placeholder={c.placeholder[mode]}
+                className="w-full resize-none bg-transparent px-2 py-1 text-lg text-white placeholder:text-faint focus:outline-none"
+              />
+              <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
+                {mode === 'maker' ? (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-faint">{c.experience}</span>
+                      {(['beginner', 'some', 'pro'] as Experience[]).map((e) => (
+                        <button key={e} type="button" onClick={() => setExp(exp === e ? null : e)} className={chip(exp === e)}>
+                          {c.exp[e]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-faint">{c.solder}</span>
+                      <button type="button" onClick={() => setSolder(solder === true ? null : true)} className={chip(solder === true)}>{c.yes}</button>
+                      <button type="button" onClick={() => setSolder(solder === false ? null : false)} className={chip(solder === false)}>{c.no}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-faint">{ar ? 'اكبس Enter للإرسال' : 'Press Enter to send'}</span>
+                )}
+                <button
+                  type="button"
+                  disabled={text.trim().length < 3}
+                  onClick={() => go(text)}
+                  className="btn-glow ms-auto inline-flex items-center gap-2 rounded-xl bg-signal px-6 py-3 font-bold text-signal-ink disabled:opacity-40 cursor-pointer"
+                >
+                  {c.go[mode]}
+                  <Arrow className="size-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="fade-up hud hidden aspect-[4/3.4] rounded-3xl lg:block" style={{ animationDelay: '120ms' }}>
+          <div className="hud-scan" />
+          <svg className="absolute inset-0 h-full w-full" viewBox="0 0 400 340" preserveAspectRatio="none" aria-hidden="true">
+            <g fill="none" stroke="#FFCF94" strokeOpacity="0.28" strokeWidth="1.2">
+              <path className="trace-draw" d="M0 250 H120 L150 220 H260 L290 250 H400" />
+              <path className="trace-draw" d="M0 90 H70 L100 60 H220" style={{ animationDelay: '-0.5s' }} />
+              <path className="trace-draw" d="M400 110 H320 L300 130 H240" style={{ animationDelay: '-1s' }} />
+              <path className="trace-draw" d="M60 340 V300 L90 280 H180" style={{ animationDelay: '-0.3s' }} />
+            </g>
+            <g fill="#FFCF94" fillOpacity="0.55">
+              <circle cx="120" cy="250" r="3" />
+              <circle cx="290" cy="250" r="3" />
+              <circle cx="220" cy="60" r="3" />
+              <circle cx="240" cy="130" r="3" />
+              <circle cx="180" cy="280" r="3" />
+            </g>
+          </svg>
+          <div className="absolute inset-0 grid place-items-center">
+            <FlyingBird size={150} />
+          </div>
+          <div className="absolute inset-x-5 bottom-5 grid grid-cols-3 gap-2" dir={ar ? 'rtl' : 'ltr'}>
+            {STATS.map((st) => (
+              <div key={st.en} className="rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2 backdrop-blur">
+                <div className="font-tech text-lg font-bold text-signal">{st.n}</div>
+                <div className="text-[11px] text-muted">{ar ? st.ar : st.en}</div>
+              </div>
+            ))}
+          </div>
+          <div className="font-tech absolute top-5 end-6 text-[10px] text-faint" dir="ltr">SYS://BAYRAQ · v2</div>
         </div>
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-center text-sm font-semibold text-muted">{c.examples}</h2>
+        <SectionLabel n="01" text={c.examples} />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {EXAMPLES[mode].map((ex, i) => (
             <button
@@ -300,7 +373,8 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <SectionLabel n="02" text={ar ? 'كيف بيشتغل' : 'How it works'} />
+      <section className="-mt-8 grid gap-4 sm:grid-cols-3">
         {c.steps[mode].map((s, i) => {
           const Icon = icons[i];
           return (
@@ -309,7 +383,7 @@ export function Home({ onNavigate }: { onNavigate: (path: string) => void }) {
                 <span className="grid size-10 place-items-center rounded-xl bg-signal/12 text-signal">
                   <Icon className="size-5" />
                 </span>
-                <span className="text-3xl font-bold text-white/10">{i + 1}</span>
+                <span className="font-tech text-3xl font-bold text-white/10">0{i + 1}</span>
               </div>
               <h3 className="mt-3 font-semibold">{s.title}</h3>
               <p className="mt-1 text-sm leading-relaxed text-muted">{s.desc}</p>

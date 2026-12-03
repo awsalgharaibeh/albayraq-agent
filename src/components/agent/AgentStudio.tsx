@@ -50,6 +50,7 @@ import { Viewer3D, type ViewerPart } from '@/src/components/agent/Viewer3D';
 import { agentApi, type AgentCheck, type AgentRunView, type AgentStep, type ItemEdit } from '@/src/lib/agentApi';
 import { useLang } from '@/src/lib/i18n';
 import { ROLE_HELP, robotLabel, roleLabel } from '@/src/lib/labels';
+import { FlyingBird } from '@/src/components/brand/FlyingBird';
 import { useMode, useShopLink, useShopSettings, type Mode } from '@/src/lib/mode';
 import { cn } from '@/src/lib/utils';
 import type { StoreName } from '@/src/types';
@@ -336,38 +337,48 @@ function BudgetBar({ total, budget, ar }: { total: number; budget: number; ar: b
   );
 }
 
+const EXPECTED_STEPS = 8;
+
 function LiveSteps({ steps, ar, working }: { steps: AgentStep[]; ar: boolean; working: boolean }) {
+  const pct = working ? Math.min(92, Math.round((steps.length / EXPECTED_STEPS) * 100)) : 100;
+  const current = steps.at(-1);
   return (
-    <div className="glass-card rounded-2xl p-5">
-      <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-        <span className="relative grid size-8 place-items-center rounded-full bg-signal/15 text-signal">
-          <Bot className="size-4" />
-          {working ? <span className="absolute inset-0 animate-ping rounded-full bg-signal/20" /> : null}
-        </span>
-        {working ? (ar ? 'الوكيل شغّال… بتشوف كل خطوة وقت ما تصير' : 'The agent is working… each step appears as it happens') : ar ? 'خلص الوكيل' : 'Agent finished'}
+    <div className="hud rounded-3xl p-5 sm:p-6">
+      <div className="hud-scan" />
+      <div className="relative flex flex-col items-center gap-3 pb-4 text-center">
+        {working ? <FlyingBird size={88} /> : <FlyingBird size={88} scene={false} />}
+        <div className="text-base font-bold">
+          {working ? (ar ? 'البيرق طاير يدوّر على أحسن قطع…' : 'Albayraq is out finding the best parts…') : ar ? 'خلص الوكيل' : 'Agent finished'}
+        </div>
+        <div className="font-tech min-h-4 text-[11px] text-faint" dir="ltr">{current?.tool ?? 'booting agent…'}</div>
+        <div className="w-full max-w-sm">
+          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+            <div className="h-full rounded-full bg-gradient-to-l from-signal to-[#ff9ec4] transition-all duration-500" style={{ width: `${pct}%` }} />
+          </div>
+          <div className="font-tech mt-1 flex justify-between text-[10px] text-faint" dir="ltr">
+            <span>{String(steps.length).padStart(2, '0')} steps</span>
+            <span>{pct}%</span>
+          </div>
+        </div>
       </div>
-      <ol className="space-y-2">
+      <ol className="relative space-y-2">
         {steps.map((s, i) => {
           const Icon = STEP_ICON[s.step] ?? Bot;
           return (
-            <li key={`${s.at}-${i}`} className="step-in flex gap-3 rounded-xl bg-white/[0.03] px-3 py-2.5">
-              <span className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full', s.step === 'fix' ? 'bg-violet-400/15 text-violet-300' : 'bg-signal/12 text-signal')}>
+            <li key={`${s.at}-${i}`} className="step-in flex gap-3 rounded-xl border border-white/[0.06] bg-black/20 px-3 py-2.5">
+              <span className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg', s.step === 'fix' ? 'bg-violet-400/15 text-violet-300' : 'bg-signal/12 text-signal')}>
                 <Icon className="size-3.5" />
               </span>
-              <div className="min-w-0">
-                <div className="text-sm font-medium">{ar ? s.title_ar : s.title_en}</div>
-                <div className="text-xs text-muted leading-relaxed line-clamp-2">{ar ? s.decided_ar : s.decided_en}</div>
-                {s.tool ? <div className="mt-0.5 text-[11px] text-faint" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{s.tool}</div> : null}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">{ar ? s.title_ar : s.title_en}</span>
+                  <span className="font-tech shrink-0 text-[10px] text-emerald-300">✓ {s.ms}ms</span>
+                </div>
+                <div className="text-xs leading-relaxed text-muted line-clamp-2">{ar ? s.decided_ar : s.decided_en}</div>
               </div>
             </li>
           );
         })}
-        {working ? (
-          <li className="flex items-center gap-3 px-3 py-2 text-sm text-signal">
-            <Loader2 className="size-4 animate-spin" />
-            {ar ? 'لحظة…' : 'Working…'}
-          </li>
-        ) : null}
       </ol>
     </div>
   );
