@@ -1495,10 +1495,10 @@ async function startServer() {
   });
 
   // Wiring schematic preview for the approval screen (the export stays locked).
-  app.get('/api/v1/agent/runs/:id/preview/wiring-svg', (req, res) => {
+  app.get('/api/v1/agent/runs/:id/preview/:kind(wiring-svg|wiring-picture)', (req, res) => {
     const run = getRun(req.params.id);
     if (!run) return res.status(404).json({ detail: 'Run not found' });
-    const file = buildExport(run, 'wiring-svg');
+    const file = buildExport(run, req.params.kind as 'wiring-svg' | 'wiring-picture');
     if (!file) return res.status(404).json({ detail: 'No wiring for this run' });
     res.setHeader('Content-Type', file.contentType);
     return res.send(file.body);

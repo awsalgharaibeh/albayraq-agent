@@ -96,6 +96,7 @@ const T = {
       'quote-csv': 'قائمة القطع والروابط (CSV)',
       'report-html': 'تقرير التكلفة للطباعة',
       'wiring-svg': 'مخطط التوصيل (SVG)',
+      'wiring-picture': 'صورة التوصيل بالقطع (SVG)',
       'wiring-csv': 'جدول التوصيل (CSV)',
       code: 'ملف الكود',
       'chassis-stl': 'ملف طباعة الهيكل (STL)',
@@ -175,6 +176,7 @@ const T = {
       'quote-csv': 'Parts list with links (CSV)',
       'report-html': 'Printable cost report',
       'wiring-svg': 'Wiring schematic (SVG)',
+      'wiring-picture': 'Wiring picture with parts (SVG)',
       'wiring-csv': 'Wiring table (CSV)',
       code: 'Code file',
       'chassis-stl': 'Chassis print file (STL)',
@@ -1275,17 +1277,20 @@ function WiringTab({ run, ar, t }: { run: AgentRunView; ar: boolean; t: (typeof 
   const [svg, setSvg] = useState<string | null>(null);
   const [active, setActive] = useState<number[]>([]);
   const [step, setStep] = useState<number | null>(null);
+  const [view, setView] = useState<'wiring-picture' | 'wiring-svg'>('wiring-picture');
+  const [zoom, setZoom] = useState<number | null>(null);
   const guide = run.wiring_guide;
   useEffect(() => {
     let live = true;
-    fetch(agentApi.wiringPreviewUrl(run.id))
+    setSvg(null);
+    fetch(agentApi.wiringPreviewUrl(run.id, view))
       .then((r) => r.text())
       .then((text) => live && setSvg(text.replace(/^<\?xml[^>]*>/, '')))
       .catch(() => live && setSvg(''));
     return () => {
       live = false;
     };
-  }, [run.id, run.trace.length]);
+  }, [run.id, run.trace.length, view]);
   const byId = new Map((guide?.wires ?? []).map((w) => [w.id, w]));
   const highlight = active.length
     ? `.wiring-svg .wire{opacity:.1}${active.map((id) => `.wiring-svg .w-${id}`).join(',')}{opacity:1}`
@@ -1351,13 +1356,39 @@ function WiringTab({ run, ar, t }: { run: AgentRunView; ar: boolean; t: (typeof 
           <ul className="list-disc space-y-1 ps-4">{(ar ? run.wiring!.notes_ar ?? run.wiring!.notes : run.wiring!.notes).map((n) => <li key={n}>{n}</li>)}</ul>
         </div>
       </div>
-      <div className="min-w-0 overflow-auto rounded-xl border border-white/10 bg-white">
-        {highlight ? <style>{highlight}</style> : null}
-        {svg === null ? (
-          <div className="grid h-64 place-items-center text-sm text-[#495057]"><Loader2 className="size-4 animate-spin" /></div>
-        ) : (
-          <div className="wiring-svg [&_svg]:h-auto [&_svg]:max-w-none" dir="ltr" dangerouslySetInnerHTML={{ __html: svg }} />
-        )}
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-white/10 bg-black/20 p-1 text-xs">
+            {(
+              [
+                ['wiring-picture', ar ? 'صور القطع' : 'Parts picture'],
+                ['wiring-svg', ar ? 'مخطط هندسي' : 'Schematic'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setView(k)} className={cn('rounded-lg px-3 py-1.5 cursor-pointer', view === k ? 'bg-signal font-semibold text-signal-ink' : 'text-muted hover:text-ink')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex items-center gap-1 text-xs text-muted" dir="ltr">
+            <button type="button" onClick={() => setZoom((z) => Math.max(0.4, +((z ?? 0.6) - 0.15).toFixed(2)))} className="grid size-7 place-items-center rounded-lg border border-white/12 hover:text-ink cursor-pointer">−</button>
+            <button type="button" onClick={() => setZoom(null)} className={cn('rounded-lg border px-2 py-1 cursor-pointer', zoom === null ? 'border-signal text-signal' : 'border-white/12 hover:text-ink')}>{zoom === null ? (ar ? 'ملء العرض' : 'Fit') : `${Math.round(zoom * 100)}%`}</button>
+            <button type="button" onClick={() => setZoom((z) => Math.min(2, +((z ?? 0.6) + 0.15).toFixed(2)))} className="grid size-7 place-items-center rounded-lg border border-white/12 hover:text-ink cursor-pointer">+</button>
+          </div>
+        </div>
+        <div className="max-h-[780px] overflow-auto rounded-xl border border-white/10 bg-[#f7f3ee]">
+          {highlight ? <style>{highlight}</style> : null}
+          {svg === null ? (
+            <div className="grid h-64 place-items-center text-sm text-[#495057]"><Loader2 className="size-4 animate-spin" /></div>
+          ) : (
+            <div
+              className={cn('wiring-svg [&_svg]:h-auto', zoom === null ? '[&_svg]:w-full' : '[&_svg]:max-w-none')}
+              style={zoom === null ? undefined : { zoom }}
+              dir="ltr"
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

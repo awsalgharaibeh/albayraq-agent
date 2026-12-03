@@ -4,6 +4,7 @@
 // and one ZIP holding all of them.
 
 import { guideMarkdown } from './buildguide.ts';
+import { renderPictorialSvg } from './pictorial.ts';
 import zlib from 'node:zlib';
 import { customerQuote, getDesign, recordVerification, type AgentRun } from './orchestrator.ts';
 import { chassisStl } from './mechanical.ts';
@@ -19,7 +20,7 @@ export interface ExportFile {
   body: Buffer;
 }
 
-export const EXPORT_KINDS = ['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html', 'package-zip'] as const;
+export const EXPORT_KINDS = ['quote-csv', 'wiring-svg', 'wiring-picture', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html', 'package-zip'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 function slug(text: string): string {
@@ -102,6 +103,15 @@ export function wiringSvg(run: AgentRun, wiring: Wiring): string {
   return renderWiringSvg(
     `${run.robot_name} — wiring`,
     `${wiring.controller_label} · ${wiring.logic_v} V logic · ${wiring.connections.length} wires · Albayraq, ${status}. Hover a wire for details; check every module's datasheet before power-on.`,
+    wiring,
+  );
+}
+
+/** Pictorial wiring: modules drawn as they look, wires pin to pin. */
+export function wiringPictureSvg(run: AgentRun, wiring: Wiring): string {
+  return renderPictorialSvg(
+    `${run.robot_name} — wiring picture`,
+    `${wiring.controller_label} · ${wiring.connections.length} wires · numbers and colours match the wiring steps · Albayraq`,
     wiring,
   );
 }
@@ -235,6 +245,8 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
   switch (kind) {
     case 'quote-csv':
       return { filename: `${base}-quote.csv`, contentType: 'text/csv; charset=utf-8', body: Buffer.from(quoteCsv(run), 'utf8') };
+    case 'wiring-picture':
+      return run.wiring ? { filename: `${base}-wiring-picture.svg`, contentType: 'image/svg+xml; charset=utf-8', body: Buffer.from(wiringPictureSvg(run, run.wiring), 'utf8') } : null;
     case 'wiring-csv':
       return run.wiring ? { filename: `${base}-wiring.csv`, contentType: 'text/csv; charset=utf-8', body: Buffer.from(wiringCsv(run.wiring), 'utf8') } : null;
     case 'wiring-svg':
@@ -252,7 +264,7 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
     case 'report-html':
       return { filename: `${base}-cost-report.html`, contentType: 'text/html; charset=utf-8', body: Buffer.from(reportHtml(run), 'utf8') };
     case 'package-zip': {
-      const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[])
+      const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html', 'wiring-picture'] as ExportKind[])
         .map((k) => buildExport(run, k))
         .filter(Boolean) as ExportFile[];
       const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by ${run.mode === 'maker' ? 'the builder' : 'the shop owner'}: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code?.toolchain ? '\nBoard package and libraries: see LIBRARIES.md (Arduino IDE) or open the folder in PlatformIO (platformio.ini).\n' : ''}${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
@@ -318,7 +330,7 @@ export function verifyPackage(run: AgentRun): VerifyResult {
   }
   const entries = readZip(pkg.body);
   const tc = run.code?.toolchain;
-  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1 + (run.build_guide ? 1 : 0) + (tc ? 1 + (tc.platformio_ini ? 1 : 0) : 0);
+  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html', 'wiring-picture'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1 + (run.build_guide ? 1 : 0) + (tc ? 1 + (tc.platformio_ini ? 1 : 0) : 0);
   add(pkg.filename, entries.length === expected && entries.every((x) => x.crcOk), `${entries.length}/${expected} files, CRC ${entries.every((x) => x.crcOk) ? 'ok' : 'MISMATCH'}`);
   const byExt = (re: RegExp) => entries.find((x) => re.test(x.name));
 
@@ -354,6 +366,11 @@ export function verifyPackage(run: AgentRun): VerifyResult {
   if (svg && run.wiring) {
     const paths = (svg.data.toString('utf8').match(/<path /g) ?? []).length;
     add(svg.name, paths > 0, `${paths} wires drawn for ${run.wiring.connections.length} connections`);
+  }
+  const picture = byExt(/-wiring-picture\.svg$/);
+  if (picture && run.wiring) {
+    const wires = (picture.data.toString('utf8').match(/class="wire w-/g) ?? []).length;
+    add(picture.name, wires === run.wiring.connections.length, `${wires}/${run.wiring.connections.length} wires drawn pin to pin`);
   }
   const guide = entries.find((x) => x.name === 'BUILD_GUIDE.md');
   if (run.build_guide) {

@@ -236,8 +236,8 @@ export const agentApi = {
   robotRenderUrl(id: string, version = 0): string {
     return `/api/v1/agent/runs/${id}/preview/robot-render?v=${version}`;
   },
-  wiringPreviewUrl(id: string): string {
-    return `/api/v1/agent/runs/${id}/preview/wiring-svg`;
+  wiringPreviewUrl(id: string, kind: 'wiring-svg' | 'wiring-picture' = 'wiring-svg'): string {
+    return `/api/v1/agent/runs/${id}/preview/${kind}`;
   },
   reject(id: string, note: string): Promise<AgentRunView> {
     return call(`/api/v1/agent/runs/${id}/reject`, { method: 'POST', body: JSON.stringify({ note }) });
