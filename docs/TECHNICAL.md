@@ -6,7 +6,9 @@
 
 One Node.js service (Express API + React/Vite web app, TypeScript end to end), hosted on Render.
 The agent is a server-side loop in `agent/`; every run keeps a trace of each decision, what it was
-based on, which tool it called and what came back. The web app shows that trace to the shop owner.
+based on, which tool it called and what came back. Steps are streamed to the browser as they happen.
+Two users share the same agent: a **shop owner** quoting a customer (main user, SMB track) and a
+**builder** (student, hobbyist, parent) designing their own robot, often through a shop's link.
 
 ```
  owner's request (Jordanian Arabic / English)
@@ -22,8 +24,8 @@ based on, which tool it called and what came back. The web app shows that trace 
    ▼  5 CHECK & FIX  voltage, current, logic level, regulator dropout, pins/ADC, servo driver
    │                 type, multirotor frame/prop/ESC rules, budget → swaps one part at a time,
    │                 re-prices it, re-checks (power first)
-   ▼  6 DESIGN       pin allocation → wiring schematic → starter code from the same pin map →
-   │                 printable chassis sized around the chosen parts + 3-D model
+   ▼  6 DESIGN       pin allocation → wiring (schematic + pictorial) → starter code from the same
+   │                 pin map → printable chassis + 3-D model → build guide adapted to the builder
    ▼  7 ■ HUMAN APPROVAL   owner sees parts, prices, links, total vs budget, every check;
    │                       can edit quantity/store/part (re-checked), approve or reject
    ▼  8 ACT & VERIFY  Tool 2 builds the quote package (CSV, SVG, code, STL, HTML report, ZIP),
@@ -68,11 +70,14 @@ orders, pays or contacts anyone.
 
 ## 5. What was built / not built
 
-**Built and working:** Arabic-first web app; dialect intake (15 scenarios + 9 unseen inputs pass in
-`npm run test:agent`); budget planning across 20 robot types; Mouser + FX tools; 15+ compatibility
-checks with automatic fixes; pin-level wiring (SVG/CSV); starter firmware for Arduino, ESP32, Pico,
-STM32, Raspberry Pi and Betaflight; parametric printable chassis (STL) with a 3-D assembly preview;
-approval gate; quote package export with automatic verification.
+**Built and working:** Arabic-first web app with live agent steps; dialect intake (15 scenarios + 9
+unseen inputs pass in `npm run test:agent`); budget planning across 20 robot types; Mouser + FX tools;
+15+ compatibility checks with automatic fixes; pin-level wiring as a schematic and as a picture of the
+real modules; starter firmware for Arduino, ESP32, Pico, STM32, Raspberry Pi and Betaflight with
+library install steps; printable chassis (STL) with 3-D preview; build guide adapted to experience,
+soldering iron and age; shop quote fields (customer, fee, margin, validity) and a customer link /
+embed code that sends the builder's list to the shop on WhatsApp; approval gate; package export with
+automatic verification of every file.
 
 **Not built / limits:**
 - Live prices from Jordanian stores: both sites block automated access, so local prices are
@@ -80,7 +85,8 @@ approval gate; quote package export with automatic verification.
 - Temu, Alibaba and Amazon have no public price API; they appear as labelled estimates with links.
 - Part specs come from our curated catalog (115 modules), not parsed from datasheets.
 - Chassis dimensions use typical module sizes; the owner should measure before printing.
-- Runs are kept in memory (no database); a restart clears history.
+- Runs are kept in memory (no database); a restart clears history. Shop settings live in the browser.
+- Module drawings in the wiring picture are illustrations; pin labels follow each module's silkscreen.
 - The Phase 1 plan named Next.js + FastAPI; we built one TypeScript service to ship faster and run in one place.
 
 ## 6. Monthly cost

@@ -15,7 +15,8 @@ the owner approves does it export the quote package and verify it.
 
 ## Try it first (2 minutes)
 
-Open the live link, paste a request, press **جهّز العرض**.
+Open the live link, keep **صاحب محل** (shop owner) selected, paste a request, press **جهّز العرض**.
+The agent's steps appear live while it works; the result opens on the quote.
 
 | # | Request (paste as is) | What you should see |
 |---|---|---|
@@ -24,6 +25,9 @@ Open the live link, paste a request, press **جهّز العرض**.
 | 3 | `بدي سيارة بتتحكم فيها من التلفون، ميزانيتي 40` | Adds a Bluetooth module, **swaps** the 4×AA pack for a 2×18650 pack (the 5 V regulator would drop out), and if the total ends up slightly over 40 JD it flags it and offers a one-click fix instead of hiding it. |
 | 4 | `I need a robot that waters my plants, budget 70 JD` | Unseen type → general mobile base **plus a pump** wired through a MOSFET, with a `pumpFor()` function in the code. |
 | 5 | `بدي لابتوب للجامعة بـ 500 دينار` | Politely refused: not a robot. |
+| 6 | Switch to **بدي أبني روبوت**, then `هدية لابني عمره 10 سنين، سيارة بيتحكم فيها من التلفون ب 40 دينار` | Build-it-myself mode: the agent reads *age 10, first build* from the text. Every part has a one-line explanation, the **Build guide** tab shows difficulty, time, tools, 8 steps and adult-supervision notes. |
+
+After any quote, open **التوصيل** (Wiring): every module is drawn as it looks (Arduino, L298N, motors, battery…) with numbered, colour-coded wires pin to pin. Click a step to light up its wires.
 
 All 15 Jordanian-Arabic test requests and 9 unseen/edge inputs are in
 [`agent/scenarios.json`](agent/scenarios.json).
@@ -98,9 +102,11 @@ request ─► 1 understand (rules + Gemini) ─► missing budget/type? ─► 
 | `agent/orchestrator.ts` | The agent loop, LLM intake, budget fitting, fix loop, trace, approval |
 | `agent/stores.ts` | Tool 1: Mouser API, exchange-rate API, local store adapters |
 | `agent/engine.ts`, `agent/specs.ts` | Compatibility checks with fixes, pin allocation, wiring |
-| `agent/codegen.ts` | Starter firmware from the same pin map |
-| `agent/mechanical.ts`, `agent/geometry.ts` | Parametric chassis, STL, 3-D assembly |
-| `agent/exporter.ts` | Tool 2: CSV, SVG, code, STL, HTML report, ZIP + verification |
+| `agent/codegen.ts`, `agent/libraries.ts` | Starter firmware from the same pin map; board package and library install steps |
+| `agent/wiringview.ts`, `agent/pictorial.ts` | Numbered wiring steps, schematic SVG, and the pictorial view with drawn modules |
+| `agent/buildguide.ts` | Builder profile (experience, soldering iron, age) and the build guide |
+| `agent/mechanical.ts`, `agent/geometry.ts`, `agent/render.ts` | Parametric chassis, STL, 3-D assembly and robot image |
+| `agent/exporter.ts` | Tool 2: CSV, SVGs, code, STL, HTML report, build guide, ZIP + verification |
 | `src/` | React web interface (Arabic first) |
 | `server.ts` | Express API |
 
@@ -108,9 +114,10 @@ request ─► 1 understand (rules + Gemini) ─► missing budget/type? ─► 
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/v1/agent/runs` `{ "message": "..." }` | start a run |
+| POST | `/api/v1/agent/runs` `{ "message": "...", "mode": "shop" \| "maker" }` | start a run (`?stream=1` streams each step as NDJSON) |
 | POST | `/api/v1/agent/runs/:id/answer` `{ "message": "45" }` | answer the agent's question |
 | PATCH | `/api/v1/agent/runs/:id/items` `{ "edits": [...] }` | owner edits (quantity, store, swap, remove) |
+| PATCH | `/api/v1/agent/runs/:id/shop` · `/profile` | customer name, fee, margin, validity · builder experience / soldering iron |
 | POST | `/api/v1/agent/runs/:id/approve` · `/reject` | **human approval point** |
 | GET | `/api/v1/agent/runs/:id/export/:kind` | downloads — `403` until approved |
 | GET | `/api/v1/tools/store-search?model=L298N` | run Tool 1 on one part |
@@ -119,5 +126,5 @@ request ─► 1 understand (rules + Gemini) ─► missing budget/type? ─► 
 
 ## Documents
 
-- [Technical description](docs/TECHNICAL.md) — architecture, tools, LLM choice, approval point, what was and wasn't built, monthly cost.
+- [Technical description](docs/TECHNICAL.md) ([PDF, 2 pages](docs/TECHNICAL.pdf)) — architecture, tools, LLM choice, approval point, what was and wasn't built, monthly cost.
 - [Data source statement](docs/DATA.md)

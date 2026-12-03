@@ -21,10 +21,15 @@ written by the team. They contain no names, phone numbers, addresses or any othe
 
 ## 3. Personal data
 
-- The app has no accounts, sign-up or contact fields.
-- A request is free text about a robot; the interface asks for the robot and budget only.
-- Runs are kept in server memory for the session and disappear on restart; nothing is sold or shared.
-- No real personal data was used to build, test or demonstrate the system, so no consent forms were needed.
+- The app has no accounts or sign-up. A request is free text about a robot and a budget.
+- **Optional business fields:** a shop owner may type a customer name on a quote, and the shop's own
+  name and WhatsApp number for the customer link. The customer name stays in server memory with the
+  quote and disappears on restart; the shop name and number stay in the owner's own browser
+  (local storage) and in the link the owner chooses to share. Nothing is sold or shared with third parties.
+- "Send to shop" only opens WhatsApp with a pre-filled message; the user presses send themselves.
+- Everything used to build, test and demonstrate the system is synthetic: test requests, customer
+  names (e.g. "زبون تجريبي") and shop details are made up by the team. No real personal data was used,
+  so no consent forms were needed.
 
 ## 4. Keys and secrets
 
