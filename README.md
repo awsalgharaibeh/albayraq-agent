@@ -55,7 +55,7 @@ export → verify) and the 9 unseen inputs, and prints a pass/fail line for each
 
 | Variable | What it enables | Without it |
 |---|---|---|
-| `GEMINI_API_KEY` | LLM intake (`gemini-2.5-flash`) for requests the rules have never seen | Jordanian-Arabic rule engine only |
+| `GEMINI_API_KEY` | LLM intake (`gemini-3.5-flash-lite`, auto-fallback to current Flash models) for requests the rules have never seen | Jordanian-Arabic rule engine only |
 | `MOUSER_API_KEY` | Live price, stock and datasheet from the Mouser Search API | Local-store estimates with search links |
 | `LIVE_STORE_SEARCH=off` | Skips local store websites (useful offline) | Tries them; they currently block bots |
 
@@ -102,6 +102,8 @@ request ─► 1 understand (rules + Gemini) ─► missing budget/type? ─► 
 | POST | `/api/v1/agent/runs/:id/approve` · `/reject` | **human approval point** |
 | GET | `/api/v1/agent/runs/:id/export/:kind` | downloads — `403` until approved |
 | GET | `/api/v1/tools/store-search?model=L298N` | run Tool 1 on one part |
+| GET | `/api/v1/tools/understand?q=...` | how the rules and the LLM read a request (no quote created) |
+| GET | `/api/v1/tools/llm-check` · `/api/v1/tools/mouser-check` | are the keys working (keys are never shown) |
 
 ## Documents
 

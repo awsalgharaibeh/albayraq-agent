@@ -45,15 +45,16 @@ trace and the parts list say which prices are live and which are estimates.
 
 ## 3. LLM and why
 
-**Model:** Google **Gemini 2.5 Flash** (`gemini-2.5-flash`, configurable), used for request intake
-with a strict JSON schema, temperature 0 and thinking disabled.
+**Model:** Google **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`), used for request intake with a
+strict JSON schema and temperature 0. If Google retires a model name, the agent falls back through a
+short list of current Flash models and uses the first that answers (`GEMINI_MODEL` overrides it).
 
 **Why:** it reads Jordanian Arabic and mixed Arabic/English well; it supports schema-constrained JSON,
-so its output can only be one of our robot types and part roles; it is fast (intake under ~2 s);
-it has a free tier for the prototype and a low paid price. **The LLM never sets prices, numbers
+so its output can only be one of our robot types and part roles; it is the fastest and cheapest current Gemini model, which suits a short classification step;
+it has a free tier for the prototype. **The LLM never sets prices, numbers
 or pass/fail results** — the deterministic engine does, so quotes are repeatable and checkable.
-The LLM's job is understanding requests the rules have not seen (e.g. "a robot that waters my
-plants" → mobile base + pump), refusing out-of-scope requests, and filling a missing budget only
+The LLM's job is understanding requests the rules have not seen (e.g. "a robot that feeds my cat
+while I'm away" → delivery robot + servo; "a robot that waters my plants" → mobile base + pump), refusing out-of-scope requests, and filling a missing budget only
 when the customer actually stated one. Without a key the rule engine still runs end to end.
 
 ## 4. Human approval point
@@ -87,6 +88,6 @@ approval gate; quote package export with automatic verification.
 | Item | Prototype | One small shop in production |
 |---|---|---|
 | Hosting (Render) | JD 0 (free tier, sleeps when idle) | ≈ JD 5 (always-on instance, USD 7) |
-| Gemini 2.5 Flash | JD 0 (free tier) | ≈ JD 0.5 for 1,000 quotes (≈ 700 input + 150 output tokens each at USD 0.30 / 2.50 per M) |
+| Gemini 3.5 Flash-Lite | JD 0 (free tier) | under JD 1 for 1,000 quotes (≈ 700 input + 150 output tokens each; input USD 0.30 per M) |
 | Mouser API, exchange-rate API | JD 0 | JD 0 (free, 1,000 Mouser calls/day) |
 | **Total** | **JD 0** | **≈ JD 5–6 per month** |
