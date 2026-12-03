@@ -75,6 +75,7 @@ const T = {
       'wiring-csv': 'جدول التوصيل (CSV)',
       code: 'ملف الكود',
       'chassis-stl': 'ملف طباعة الهيكل (STL)',
+      'robot-render': 'صورة الروبوت',
     } as Record<string, string>,
     agentAdded: 'الوكيل',
     removedByAgent: 'شالها الوكيل:',
@@ -87,7 +88,8 @@ const T = {
     upload: 'طريقة الرفع',
     copy: 'نسخ',
     copied: 'انسخ',
-    whole: 'الروبوت كامل',
+    render: 'صورة الروبوت',
+    whole: '3D تفاعلي',
     printedOnly: 'القطع المطبوعة بس',
     loading3d: 'تحميل التصميم…',
     reset: 'إعادة',
@@ -152,6 +154,7 @@ const T = {
       'wiring-csv': 'Wiring table (CSV)',
       code: 'Code file',
       'chassis-stl': 'Chassis print file (STL)',
+      'robot-render': 'Robot image',
     } as Record<string, string>,
     agentAdded: 'Agent',
     removedByAgent: 'Removed by the agent:',
@@ -164,7 +167,8 @@ const T = {
     upload: 'How to upload',
     copy: 'Copy',
     copied: 'Copy',
-    whole: 'Whole robot',
+    render: 'Robot image',
+    whole: 'Interactive 3D',
     printedOnly: 'Printed parts only',
     loading3d: 'Loading design…',
     reset: 'Reset',
@@ -231,6 +235,7 @@ export function AgentStudio() {
   const [tab, setTab] = useState<TabKey>('quote');
   const [assembly, setAssembly] = useState<ViewerPart[] | null>(null);
   const [printedOnly, setPrintedOnly] = useState(false);
+  const [designView, setDesignView] = useState<'render' | 'whole' | 'printed'>('render');
   const started = useRef(false);
 
   useEffect(() => {
@@ -555,32 +560,7 @@ export function AgentStudio() {
             </ul>
           ) : null}
 
-          {tab === 'wiring' && run.wiring ? (
-            <div className="space-y-4">
-              <a href={agentApi.wiringPreviewUrl(run.id)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-white/10 bg-white">
-                <img src={agentApi.wiringPreviewUrl(run.id)} alt={t.tabs.wiring} className="w-full" />
-              </a>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-xl border border-white/10 bg-surface p-4">
-                  <h3 className="mb-2 text-sm font-semibold">{t.pinMap} · <span dir="ltr">{run.wiring.controller_label}</span></h3>
-                  <table className="w-full text-sm">
-                    <thead className="text-xs text-faint"><tr><th className="py-1 text-start font-normal">{t.signal}</th><th className="py-1 text-start font-normal">{t.pin}</th></tr></thead>
-                    <tbody>
-                      {Object.entries(run.wiring.pin_map).map(([k, v]) => (
-                        <tr key={k} className="border-t border-white/[0.05]"><td className="py-1 font-mono text-xs" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{k}</td><td className="py-1 font-mono text-xs text-signal" dir="ltr" style={{ textAlign: ar ? 'right' : 'left' }}>{v}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-surface p-4">
-                  <h3 className="mb-2 text-sm font-semibold">{t.wiringNotes}</h3>
-                  <ul className="list-disc space-y-1.5 ps-5 text-sm text-muted">
-                    {(ar ? run.wiring.notes_ar ?? run.wiring.notes : run.wiring.notes).map((n) => <li key={n}>{n}</li>)}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          {tab === 'wiring' && run.wiring ? <WiringTab run={run} ar={ar} t={t} /> : null}
 
           {tab === 'code' && run.code ? (
             <div className="space-y-3">
@@ -606,12 +586,18 @@ export function AgentStudio() {
 
           {tab === 'design' && run.mechanical ? (
             <div className="space-y-4">
-              <div className="flex gap-2">
-                {[[false, t.whole], [true, t.printedOnly]].map(([v, label]) => (
-                  <button key={String(v)} type="button" onClick={() => setPrintedOnly(v as boolean)} className={cn('rounded-md border px-3 py-1.5 text-sm cursor-pointer', printedOnly === v ? 'border-signal bg-signal/10 text-signal' : 'border-white/15 text-muted')}>{label as string}</button>
+              <div className="flex flex-wrap gap-2">
+                {([['render', t.render], ['whole', t.whole], ['printed', t.printedOnly]] as Array<['render' | 'whole' | 'printed', string]>).map(([v, label]) => (
+                  <button key={v} type="button" onClick={() => { setDesignView(v); setPrintedOnly(v === 'printed'); }} className={cn('rounded-md border px-3 py-1.5 text-sm cursor-pointer', designView === v ? 'border-signal bg-signal/10 text-signal' : 'border-white/15 text-muted')}>{label}</button>
                 ))}
               </div>
-              <Viewer3D parts={assembly} printedOnly={printedOnly} labels={{ loading: t.loading3d, reset: t.reset, hint: t.hint3d }} />
+              {designView === 'render' ? (
+                <a href={agentApi.robotRenderUrl(run.id, run.trace.length)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-white/10">
+                  <img src={agentApi.robotRenderUrl(run.id, run.trace.length)} alt={t.render} className="w-full" />
+                </a>
+              ) : (
+                <Viewer3D parts={assembly} printedOnly={printedOnly} labels={{ loading: t.loading3d, reset: t.reset, hint: t.hint3d }} />
+              )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Stat label={t.plate} value={`${run.mechanical.plate.length_mm}×${run.mechanical.plate.width_mm}`} unit={t.mm} />
                 <Stat label={t.weight} value={String(run.mechanical.print.weight_g)} unit={t.grams} />
@@ -661,6 +647,98 @@ export function AgentStudio() {
           ) : null}
         </>
       ) : null}
+    </div>
+  );
+}
+
+function WiringTab({ run, ar, t }: { run: AgentRunView; ar: boolean; t: (typeof T)['ar'] }) {
+  const [svg, setSvg] = useState<string | null>(null);
+  const [active, setActive] = useState<number[]>([]);
+  const [step, setStep] = useState<number | null>(null);
+  const guide = run.wiring_guide;
+  useEffect(() => {
+    let live = true;
+    fetch(agentApi.wiringPreviewUrl(run.id))
+      .then((r) => r.text())
+      .then((text) => live && setSvg(text.replace(/^<\?xml[^>]*>/, '')))
+      .catch(() => live && setSvg(''));
+    return () => {
+      live = false;
+    };
+  }, [run.id, run.trace.length]);
+  const byId = new Map((guide?.wires ?? []).map((w) => [w.id, w]));
+  const highlight = active.length
+    ? `.wiring-svg .wire{opacity:.1}${active.map((id) => `.wiring-svg .w-${id}`).join(',')}{opacity:1}`
+    : '';
+  const chip = (id: number) => {
+    const w = byId.get(id);
+    if (!w) return null;
+    const light = w.color === '#fab005' || w.color === '#66d9e8';
+    return (
+      <button
+        key={id}
+        type="button"
+        onMouseEnter={() => setActive([id])}
+        onMouseLeave={() => setActive(step !== null && guide ? guide.steps[step].wires : [])}
+        title={`${w.from_ref}.${w.from_pin} → ${w.to_ref}.${w.to_pin}`}
+        className="inline-grid size-6 place-items-center rounded-full text-[10px] font-bold cursor-pointer ring-1 ring-white/30"
+        style={{ background: w.color, color: light ? '#212529' : '#fff' }}
+      >
+        {id}
+      </button>
+    );
+  };
+  return (
+    <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="space-y-2 xl:max-h-[760px] xl:overflow-y-auto xl:pe-1">
+        <div className="text-sm font-semibold">{ar ? 'ترتيب التوصيل خطوة بخطوة' : 'Wiring order, step by step'}</div>
+        <p className="text-xs text-faint">{ar ? 'اضغط على خطوة عشان تضوّي أسلاكها بالمخطط، أو مرّر على رقم السلك.' : 'Click a step to highlight its wires, or hover a wire number.'}</p>
+        {(guide?.steps ?? []).map((s, i) => (
+          <div
+            key={s.title_en}
+            onClick={() => {
+              const next = step === i ? null : i;
+              setStep(next);
+              setActive(next === null ? [] : s.wires);
+            }}
+            className={cn('cursor-pointer rounded-lg border px-3 py-2.5', step === i ? 'border-signal bg-signal/10' : 'border-white/10 bg-surface hover:border-white/25')}
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <span className="grid size-5 place-items-center rounded-full bg-white/10 text-[11px]">{i + 1}</span>
+              {ar ? s.title_ar : s.title_en}
+            </div>
+            <p className="mt-1 text-xs text-muted leading-relaxed">{ar ? s.tip_ar : s.tip_en}</p>
+            <div className="mt-2 flex flex-wrap gap-1">{s.wires.map(chip)}</div>
+            {step === i ? (
+              <ul className="mt-2 space-y-1 text-[11px] text-muted" dir="ltr">
+                {s.wires.map((id) => {
+                  const w = byId.get(id);
+                  return w ? (
+                    <li key={id} className="flex items-center gap-1.5">
+                      <span className="inline-block size-2.5 rounded-full" style={{ background: w.color }} />
+                      <span className="font-mono">{id}</span>
+                      <span className="font-mono">{w.from_ref}.{w.from_pin} → {w.to_ref}.{w.to_pin}</span>
+                      <span className="text-faint">({ar ? w.color_name_ar : w.color_name_en})</span>
+                    </li>
+                  ) : null;
+                })}
+              </ul>
+            ) : null}
+          </div>
+        ))}
+        <div className="rounded-lg border border-white/10 bg-surface p-3 text-xs text-muted">
+          <div className="mb-1 font-semibold text-ink">{t.wiringNotes}</div>
+          <ul className="list-disc space-y-1 ps-4">{(ar ? run.wiring!.notes_ar ?? run.wiring!.notes : run.wiring!.notes).map((n) => <li key={n}>{n}</li>)}</ul>
+        </div>
+      </div>
+      <div className="min-w-0 overflow-auto rounded-xl border border-white/10 bg-white">
+        {highlight ? <style>{highlight}</style> : null}
+        {svg === null ? (
+          <div className="grid h-64 place-items-center text-sm text-[#495057]"><Loader2 className="size-4 animate-spin" /></div>
+        ) : (
+          <div className="wiring-svg [&_svg]:h-auto [&_svg]:max-w-none" dir="ltr" dangerouslySetInnerHTML={{ __html: svg }} />
+        )}
+      </div>
     </div>
   );
 }

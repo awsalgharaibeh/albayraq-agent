@@ -6,6 +6,9 @@
 import zlib from 'node:zlib';
 import { getDesign, recordVerification, type AgentRun } from './orchestrator.ts';
 import { chassisStl } from './mechanical.ts';
+import { renderWiringSvg } from './wiringview.ts';
+import { renderAssemblySvg } from './render.ts';
+import { robotLabel } from '../src/lib/labels.ts';
 import type { Connection, Wiring } from './engine.ts';
 
 export interface ExportFile {
@@ -14,7 +17,7 @@ export interface ExportFile {
   body: Buffer;
 }
 
-export const EXPORT_KINDS = ['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'report-html', 'package-zip'] as const;
+export const EXPORT_KINDS = ['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html', 'package-zip'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 function slug(text: string): string {
@@ -71,126 +74,25 @@ export function wiringCsv(wiring: Wiring): string {
   return '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-const KIND_COLOR: Record<Connection['kind'], string> = {
-  power: '#d9480f',
-  ground: '#495057',
-  signal: '#1c7ed6',
-  bus: '#7048e8',
-  motor: '#e67700',
-};
+/** Concept render of the assembled robot built from the chosen parts. */
+export function robotRenderSvg(run: AgentRun, size: { width?: number; height?: number } = {}): string | null {
+  const design = getDesign(run.id);
+  if (!design) return null;
+  return renderAssemblySvg(design, {
+    ...size,
+    title: `${robotLabel(run.robot_type, 'ar')} · ${robotLabel(run.robot_type, 'en')}`,
+    subtitle: `${design.plate.length_mm} × ${design.plate.width_mm} mm deck · ${run.items.length} parts · ${run.totals.parts_jod.toFixed(2)} JD`,
+  });
+}
 
-/** Pin-level block schematic: every box lists the pins that are wired. */
+/** Pin-level schematic with numbered, colour-coded wires (see wiringview.ts). */
 export function wiringSvg(run: AgentRun, wiring: Wiring): string {
-  const label = new Map(wiring.nodes.map((n) => [n.ref, n]));
-  if (wiring.connections.some((c) => c.from_ref === 'F1' || c.to_ref === 'F1')) {
-    label.set('F1', { ref: 'F1', role: 'fuse', label: 'Inline fuse 3–5 A', model: 'FUSE' });
-  }
-  const pinsOf = new Map<string, string[]>();
-  const addPin = (ref: string, pin: string) => {
-    const list = pinsOf.get(ref) ?? [];
-    if (!list.includes(pin)) list.push(pin);
-    pinsOf.set(ref, list);
-  };
-  for (const c of wiring.connections) {
-    addPin(c.from_ref, c.from_pin);
-    addPin(c.to_ref, c.to_pin);
-  }
-
-  const column = (ref: string): number => {
-    const role = label.get(ref)?.role ?? '';
-    if (ref.startsWith('U')) return 1;
-    if (['battery', 'regulator', 'fuse'].includes(role)) return 0;
-    if (role === 'motor_driver') return 2;
-    if (role === 'drive_motor') return 3;
-    if (role === 'servo') return 3;
-    return 0; // sensors and modules sit under the power column
-  };
-  const columns: string[][] = [[], [], [], []];
-  const order = [/^BT\d/, /^F\d/, /^VR\d/];
-  const refs = [...pinsOf.keys()].sort((a, b) => {
-    const ia = order.findIndex((p) => p.test(a));
-    const ib = order.findIndex((p) => p.test(b));
-    return (ia === -1 ? 9 : ia) - (ib === -1 ? 9 : ib) || a.localeCompare(b, 'en', { numeric: true });
-  });
-  for (const ref of refs) columns[column(ref)].push(ref);
-
-  const colX = [40, 400, 720, 1000];
-  const boxW = [250, 230, 210, 220];
-  const rowH = 15;
-  const pos = new Map<string, { x: number; y: number; w: number; h: number; col: number }>();
-  let height = 0;
-  columns.forEach((list, col) => {
-    let y = 110;
-    for (const ref of list) {
-      const h = 34 + (pinsOf.get(ref)?.length ?? 0) * rowH;
-      pos.set(ref, { x: colX[col], y, w: boxW[col], h, col });
-      y += h + 26;
-    }
-    height = Math.max(height, y);
-  });
-  const W = 1260;
-  const H = Math.max(520, height + 90);
-
-  const pinPoint = (ref: string, pin: string, towardX: number) => {
-    const p = pos.get(ref)!;
-    const idx = pinsOf.get(ref)!.indexOf(pin);
-    const y = p.y + 34 + idx * rowH - 4;
-    const right = towardX > p.x + p.w / 2;
-    return { x: right ? p.x + p.w : p.x, y, right };
-  };
-
-  const wires = wiring.connections
-    .filter((c) => pos.has(c.from_ref) && pos.has(c.to_ref))
-    .map((c) => {
-      const a = pos.get(c.from_ref)!;
-      const b = pos.get(c.to_ref)!;
-      const p1 = pinPoint(c.from_ref, c.from_pin, b.x + b.w / 2);
-      const p2 = pinPoint(c.to_ref, c.to_pin, a.x + a.w / 2);
-      const dx = Math.max(40, Math.abs(p2.x - p1.x) / 2);
-      const c1 = p1.x + (p1.right ? dx : -dx);
-      const c2 = p2.x + (p2.right ? dx : -dx);
-      return `<path d="M${p1.x},${p1.y} C${c1},${p1.y} ${c2},${p2.y} ${p2.x},${p2.y}" fill="none" stroke="${KIND_COLOR[c.kind]}" stroke-width="${c.kind === 'power' || c.kind === 'motor' ? 2 : 1.4}" stroke-opacity="0.85"><title>${escapeHtml(`${c.net}: ${c.from_ref}.${c.from_pin} → ${c.to_ref}.${c.to_pin}${c.note ? ` (${c.note})` : ''}`)}</title></path>`;
-    })
-    .join('\n');
-
-  const boxes = [...pos.entries()]
-    .map(([ref, p]) => {
-      const node = label.get(ref);
-      const pins = pinsOf.get(ref) ?? [];
-      const title = `${ref} · ${node?.label ?? ref}`;
-      const pinRows = pins
-        .map((pin, i) => {
-          const y = p.y + 34 + i * rowH;
-          const conn = wiring.connections.find((c) => (c.from_ref === ref && c.from_pin === pin) || (c.to_ref === ref && c.to_pin === pin));
-          return `<text x="${p.x + 10}" y="${y}" font-size="11" fill="#212529">${escapeHtml(pin)}</text><text x="${p.x + p.w - 10}" y="${y}" font-size="10" fill="#868e96" text-anchor="end">${escapeHtml(conn?.net ?? '')}</text>`;
-        })
-        .join('');
-      return `<g><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" fill="#fff" stroke="#343a40" stroke-width="1.2"/><rect x="${p.x}" y="${p.y}" width="${p.w}" height="22" rx="6" fill="${p.col === 1 ? '#18070e' : '#f1f3f5'}"/><text x="${p.x + 10}" y="${p.y + 15}" font-size="11.5" font-weight="700" fill="${p.col === 1 ? '#FFCF94' : '#212529'}">${escapeHtml(title.length > 38 ? title.slice(0, 37) + '…' : title)}</text>${pinRows}</g>`;
-    })
-    .join('\n');
-
-  const legend = (Object.keys(KIND_COLOR) as Array<Connection['kind']>)
-    .map((k, i) => `<g transform="translate(${40 + i * 120},${H - 40})"><line x1="0" y1="0" x2="26" y2="0" stroke="${KIND_COLOR[k]}" stroke-width="3"/><text x="32" y="4" font-size="11" fill="#495057">${k}</text></g>`)
-    .join('');
-
-  const notes = wiring.connections
-    .filter((c) => c.note)
-    .map((c) => `${c.net}: ${c.note}`)
-    .filter((v, i, arr) => arr.indexOf(v) === i)
-    .slice(0, 10);
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H + notes.length * 16}" viewBox="0 0 ${W} ${H + notes.length * 16}" font-family="Helvetica, Arial, sans-serif">
-<rect width="100%" height="100%" fill="#f8f9fa"/>
-<text x="40" y="40" font-size="20" font-weight="700" fill="#18070e">${escapeHtml(run.robot_name)} — wiring schematic</text>
-<text x="40" y="62" font-size="12" fill="#495057">${escapeHtml(wiring.controller_label)} · ${wiring.logic_v} V logic · ${wiring.connections.length} connections · generated by Albayraq${run.approval?.decision === 'approved' ? `, approved ${escapeHtml(run.approval.at.slice(0, 10))}` : ' — draft, waiting for approval'}</text>
-<text x="40" y="80" font-size="11" fill="#868e96">Hover a wire for its net and pins. Verify against each module's datasheet before power-on.</text>
-${wires}
-${boxes}
-${legend}
-${notes.map((n, i) => `<text x="40" y="${H - 10 + i * 16}" font-size="11" fill="#495057">• ${escapeHtml(n)}</text>`).join('\n')}
-</svg>
-`;
+  const status = run.approval?.decision === 'approved' ? `approved ${run.approval.at.slice(0, 10)}` : 'draft, waiting for approval';
+  return renderWiringSvg(
+    `${run.robot_name} — wiring`,
+    `${wiring.controller_label} · ${wiring.logic_v} V logic · ${wiring.connections.length} wires · Albayraq, ${status}. Hover a wire for details; check every module's datasheet before power-on.`,
+    wiring,
+  );
 }
 
 export function reportHtml(run: AgentRun): string {
@@ -234,6 +136,7 @@ footer{margin-top:28px;font-size:11px;color:#868e96;line-height:1.7}
 <p class="muted">${run.totals.live_priced} أسعار مباشرة من متاجر محلية · ${run.totals.estimated} تقديرية · ${run.totals.owned} قطع عند الزبون</p>
 <h2>فحوصات التوافق</h2><ul class="checks">${checks}</ul>
 ${run.wiring ? `<h2>التوصيل والكود</h2><p>الكنترولر: <b>${escapeHtml(run.wiring.controller_label)}</b> (منطق ${run.wiring.logic_v} فولت) · ${run.wiring.connections.length} توصيلة · ملف الكود: <b dir="ltr">${escapeHtml(run.code?.filename ?? '—')}</b></p><ul class="muted">${run.wiring.notes.map((n) => `<li dir="ltr">${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
+${(() => { const svg = robotRenderSvg(run, { width: 1000, height: 620 }); return svg ? `<h2>شكل الروبوت المتوقع</h2><img alt="robot" style="width:100%;border-radius:8px" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">` : ''; })()}
 ${run.mechanical ? `<h2>الهيكل المطبوع</h2><p>صفيحة ${run.mechanical.plate.length_mm} × ${run.mechanical.plate.width_mm} ملم · ${run.mechanical.print.weight_g} غرام ${run.mechanical.print.material} · حوالي ${run.mechanical.print.hours} ساعة طباعة · تكلفة الطباعة التقديرية ${run.mechanical.print.cost_jod.toFixed(2)} د.أ</p><ul class="muted">${run.mechanical.notes_ar.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
 <h2>الموافقة</h2>
 <div class="stamp">✓ تمت الموافقة من صاحب المحل · ${escapeHtml(run.approval?.at?.replace('T', ' ').slice(0, 16) ?? '')} UTC</div>
@@ -325,10 +228,14 @@ export function buildExport(run: AgentRun, kind: ExportKind): ExportFile | null 
       const design = getDesign(run.id);
       return design ? { filename: `${base}-chassis.stl`, contentType: 'model/stl', body: Buffer.from(chassisStl(slug(run.robot_name), design), 'utf8') } : null;
     }
+    case 'robot-render': {
+      const svg = robotRenderSvg(run);
+      return svg ? { filename: `${base}-robot.svg`, contentType: 'image/svg+xml; charset=utf-8', body: Buffer.from(svg, 'utf8') } : null;
+    }
     case 'report-html':
       return { filename: `${base}-cost-report.html`, contentType: 'text/html; charset=utf-8', body: Buffer.from(reportHtml(run), 'utf8') };
     case 'package-zip': {
-      const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'report-html'] as ExportKind[])
+      const parts = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[])
         .map((k) => buildExport(run, k))
         .filter(Boolean) as ExportFile[];
       const readme = `Albayraq quote package — ${run.robot_name}\nQuote ${run.id}\nApproved by the shop owner: ${run.approval?.at}\n\nFiles:\n${parts.map((p) => `- ${p.filename}`).join('\n')}\n\nPrices are estimates until confirmed with each store. No order or payment was made.\n${run.code ? `\nUpload steps:\n${run.code.upload_steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : ''}`;
@@ -385,7 +292,7 @@ export function verifyPackage(run: AgentRun): VerifyResult {
     return { ok: false, checks };
   }
   const entries = readZip(pkg.body);
-  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1;
+  const expected = (['quote-csv', 'wiring-svg', 'wiring-csv', 'code', 'chassis-stl', 'robot-render', 'report-html'] as ExportKind[]).filter((k) => buildExport(run, k)).length + 1;
   add(pkg.filename, entries.length === expected && entries.every((x) => x.crcOk), `${entries.length}/${expected} files, CRC ${entries.every((x) => x.crcOk) ? 'ok' : 'MISMATCH'}`);
   const byExt = (re: RegExp) => entries.find((x) => re.test(x.name));
 

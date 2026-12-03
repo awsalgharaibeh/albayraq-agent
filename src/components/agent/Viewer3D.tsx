@@ -98,7 +98,8 @@ export function Viewer3D({
       return [w / 2 + rx * scale, h / 2 - vy * scale, vz];
     };
     const light = [0.35, -0.55, 0.76];
-    const projected = faces.map((f) => {
+    const viewDir = [sy * cp, cy * cp, -sp];
+    const projected = faces.flatMap((f) => {
       const a = view(f.pts[0], f.pts[1], f.pts[2]);
       const b = view(f.pts[3], f.pts[4], f.pts[5]);
       const c = view(f.pts[6], f.pts[7], f.pts[8]);
@@ -108,8 +109,9 @@ export function Viewer3D({
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const len = Math.hypot(nx, ny, nz) || 1;
       nx /= len; ny /= len; nz /= len;
-      const shade = 0.42 + 0.58 * Math.abs(nx * light[0] + ny * light[1] + nz * light[2]);
-      return { a, b, c, depth: (a[2] + b[2] + c[2]) / 3, color: f.color, shade };
+      if (nx * viewDir[0] + ny * viewDir[1] + nz * viewDir[2] > 0.02) return []; // back face
+      const shade = 0.36 + 0.64 * Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]) + 0.1;
+      return [{ a, b, c, depth: (a[2] + b[2] + c[2]) / 3, color: f.color, shade }];
     });
     projected.sort((p, q) => q.depth - p.depth);
 

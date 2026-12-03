@@ -252,6 +252,115 @@ function zipSlots(p: Placed): P2[][] {
   ];
 }
 
+
+// ---------------------------------------------------------------------------
+// Visual detail for the assembly preview (bought parts). Purely cosmetic:
+// recognisable boards, heatsinks, connectors, battery cells, gearmotors.
+// ---------------------------------------------------------------------------
+
+type Part = { name: string; role: string; color: string; printed: boolean; mesh: Mesh };
+
+function headerRow(x0: number, x1: number, y: number, z: number, along: 'x' | 'y', span: number): Mesh {
+  const pins: Mesh[] = [];
+  const n = Math.max(2, Math.floor(span / 2.54));
+  for (let i = 0; i < n; i += 1) {
+    const c = (along === 'x' ? x0 : x1) + i * 2.54 + 1.27;
+    pins.push(along === 'x' ? box(c - 1, y - 1, z, c + 1, y + 1, z + 2.5) : box(x0 - 1, c - 1, z, x0 + 1, c + 1, z + 2.5));
+  }
+  return merge(...pins);
+}
+
+/** A board/module of size l×w×h at (x0,y0,z0), with model-specific features. */
+function moduleParts(name: string, role: string, model: string, x0: number, y0: number, z0: number, l: number, w: number, h: number, color: string): Part[] {
+  const x1 = x0 + l;
+  const y1 = y0 + w;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const parts: Part[] = [];
+  const add = (c: string, m: Mesh, n = name) => parts.push({ name: n, role, color: c, printed: false, mesh: m });
+  const pcbTop = z0 + 1.6;
+  if (role === 'battery') {
+    if (model === 'BAT-18650-2S') {
+      add('#212529', box(x0, y0, z0, x1, y1, z0 + h * 0.55));
+      add('#1971c2', merge(cylinderX(y0 + w * 0.27, z0 + h * 0.5, x0 + 4, x1 - 4, w * 0.22, 18), cylinderX(y0 + w * 0.73, z0 + h * 0.5, x0 + 4, x1 - 4, w * 0.22, 18)));
+    } else if (model === 'AA-4x') {
+      add('#212529', box(x0, y0, z0, x1, y1, z0 + h * 0.6));
+      const cells: Mesh[] = [];
+      for (let i = 0; i < 4; i += 1) cells.push(cylinderX(y0 + w * (0.14 + i * 0.24), z0 + h * 0.55, x0 + 3, x1 - 3, w * 0.1, 14));
+      add('#2b8a3e', merge(...cells));
+    } else {
+      add('#adb5bd', box(x0, y0, z0, x1, y1, z0 + h));
+      add('#1864ab', box(x0 + l * 0.15, y0 - 0.2, z0 + h * 0.2, x0 + l * 0.75, y1 + 0.2, z0 + h * 0.8));
+    }
+    add('#e03131', box(x1, cy - 3, z0 + h * 0.4, x1 + 10, cy - 1, z0 + h * 0.4 + 2), 'Battery lead +');
+    add('#212529', box(x1, cy + 1, z0 + h * 0.4, x1 + 10, cy + 3, z0 + h * 0.4 + 2), 'Battery lead −');
+    return parts;
+  }
+  add(color, box(x0, y0, z0, x1, y1, pcbTop));
+  if (model === 'L298N' || model === 'BTS7960') {
+    add('#212529', box(cx - 8, y0 + 4, pcbTop, cx + 8, y1 - 4, pcbTop + 3), 'Heatsink');
+    const fins: Mesh[] = [];
+    for (let i = 0; i < 6; i += 1) fins.push(box(cx - 8 + i * 3, y0 + 4, pcbTop + 3, cx - 7 + i * 3, y1 - 4, pcbTop + Math.min(22, h)));
+    add('#343a40', merge(...fins), 'Heatsink');
+    add('#1c7ed6', merge(box(x0 + 1, y0 + 2, pcbTop, x0 + 9, y0 + 12, pcbTop + 9), box(x0 + 1, y1 - 12, pcbTop, x0 + 9, y1 - 2, pcbTop + 9), box(x1 - 9, cy - 8, pcbTop, x1 - 1, cy + 8, pcbTop + 9)), 'Screw terminals');
+    return parts;
+  }
+  if (role === 'regulator') {
+    add('#1c7ed6', box(x0 + 3, y0 + 3, pcbTop, x0 + 12, y0 + 9, pcbTop + 9), 'Trimmer');
+    add('#495057', box(cx - 5, cy - 5, pcbTop, cx + 5, cy + 5, pcbTop + 6), 'Inductor');
+    add('#212529', merge(cylinder(x1 - 6, y0 + 5, pcbTop, pcbTop + 9, 3.5, 14), cylinder(x1 - 6, y1 - 5, pcbTop, pcbTop + 9, 3.5, 14)), 'Capacitors');
+    return parts;
+  }
+  if (role === 'controller' || role === 'flight_controller') {
+    if (model === 'ESP32-DEVKIT') add('#ced4da', box(cx - 2, cy - 9, pcbTop, cx + 16, cy + 9, pcbTop + 3), 'RF shield');
+    else if (model === 'PICO-W') add('#ced4da', box(cx + 4, cy - 6, pcbTop, cx + 16, cy + 6, pcbTop + 2), 'Wi-Fi shield');
+    else add('#212529', box(cx - 4, cy - 4, pcbTop, cx + 4, cy + 4, pcbTop + 1.5), 'MCU');
+    add('#dee2e6', box(x0 - 1, cy - 4, pcbTop, x0 + 6, cy + 4, pcbTop + 3), 'USB');
+    if (l > 30) add('#343a40', merge(headerRow(x0 + 6, x1, y0 + 1.5, pcbTop, 'x', l - 12), headerRow(x0 + 6, x1, y1 - 1.5, pcbTop, 'x', l - 12)), 'Headers');
+    return parts;
+  }
+  if (model === 'HC-05' || model === 'NRF24L01' || model === 'ELRS-2.4') {
+    add('#212529', box(cx - l * 0.2, cy - w * 0.3, pcbTop, cx + l * 0.2, cy + w * 0.3, pcbTop + 1.2), 'Module chip');
+    add('#343a40', headerRow(x0 + 1, y0 + 2, x0 + 2, pcbTop, 'y', w - 4), 'Headers');
+    return parts;
+  }
+  add('#212529', box(cx - Math.min(5, l * 0.2), cy - Math.min(5, w * 0.2), pcbTop, cx + Math.min(5, l * 0.2), cy + Math.min(5, w * 0.2), pcbTop + 1.2), 'Chip');
+  return parts;
+}
+
+function gearmotorParts(name: string, m: MotorDim, xRear: number, y0: number, zBot: number, side: 1 | -1, model: string): Part[] {
+  const parts: Part[] = [];
+  if (model === 'TT-1:48') {
+    const gearL = m.l * 0.58;
+    parts.push({ name, role: 'drive_motor', color: m.color, printed: false, mesh: box(xRear, y0, zBot, xRear + gearL, y0 + m.w, zBot + m.h) });
+    parts.push({ name, role: 'drive_motor', color: '#adb5bd', printed: false, mesh: cylinderX(y0 + m.w / 2, zBot + m.h / 2, xRear + gearL, xRear + m.l, Math.min(m.w, m.h) / 2 - 0.5, 18) });
+  } else {
+    parts.push({ name, role: 'drive_motor', color: '#adb5bd', printed: false, mesh: cylinderX(y0 + m.w / 2, zBot + m.h / 2, xRear, xRear + m.l, Math.min(m.w, m.h) / 2, 22) });
+    parts.push({ name, role: 'drive_motor', color: '#495057', printed: false, mesh: cylinderX(y0 + m.w / 2, zBot + m.h / 2, xRear + m.l * 0.65, xRear + m.l, Math.min(m.w, m.h) / 2 + 0.3, 22) });
+  }
+  void side;
+  return parts;
+}
+
+function wheelParts(axleX: number, axleZ: number, wy0: number, width: number, r: number, side: 1 | -1): Part[] {
+  const outer = side === 1 ? wy0 + width : wy0;
+  const parts: Part[] = [
+    { name: 'Tyre', role: 'wheel', color: '#212529', printed: false, mesh: cylinderY(axleX, axleZ, wy0, wy0 + width, r, 36) },
+    { name: 'Rim', role: 'wheel', color: '#fab005', printed: false, mesh: cylinderY(axleX, axleZ, side === 1 ? outer - 1 : outer - 0.6, side === 1 ? outer + 0.6 : outer + 1, r * 0.72, 30) },
+    { name: 'Hub', role: 'wheel', color: '#f8f9fa', printed: false, mesh: cylinderY(axleX, axleZ, side === 1 ? outer : outer - 2.5, side === 1 ? outer + 2.5 : outer, r * 0.18, 16) },
+  ];
+  // Tread blocks around the tyre.
+  const treads: Mesh[] = [];
+  for (let i = 0; i < 18; i += 1) {
+    const a = (i / 18) * Math.PI * 2;
+    const tx = axleX + Math.cos(a) * (r + 0.6);
+    const tz = axleZ + Math.sin(a) * (r + 0.6);
+    treads.push(box(tx - 1.6, wy0 + 1.5, tz - 1.6, tx + 1.6, wy0 + width - 1.5, tz + 1.6));
+  }
+  parts.push({ name: 'Tread', role: 'wheel', color: '#343a40', printed: false, mesh: merge(...treads) });
+  return parts;
+}
+
 // ---------------------------------------------------------------------------
 // Designs
 // ---------------------------------------------------------------------------
@@ -407,22 +516,25 @@ function wheeled(type: RobotType, items: QuoteItem[], fourWheel: boolean): Mecha
   const assembly: AssemblyPart[] = printed.map((p) => ({ name: p.name, role: 'printed', color: '#FFCF94', printed: true, mesh: p.mesh }));
   for (const slot of motorSlots) {
     const y0 = slot.side === 1 ? motorInnerY : -motorInnerY - m.w;
-    assembly.push({ name: motorItem?.name ?? 'Motor', role: 'drive_motor', color: m.color, printed: false, mesh: box(slot.xRear, y0, motorZBot, slot.xRear + m.l, y0 + m.w, motorZTop) });
+    assembly.push(...gearmotorParts(motorItem?.name ?? 'Motor', m, slot.xRear, y0, motorZBot, slot.side, motorItem?.model ?? 'TT-1:48'));
+    void motorZTop;
     const axleX = slot.xRear + (m.axleX || m.l - 8);
     const wy0 = slot.side === 1 ? W / 2 + 2 : -W / 2 - 2 - m.wheelW;
-    assembly.push({ name: 'Wheel', role: 'wheel', color: '#212529', printed: false, mesh: cylinderY(axleX, axleZ, wy0, wy0 + m.wheelW, m.wheelR, 32) });
-    assembly.push({ name: 'Hub', role: 'wheel', color: '#fab005', printed: false, mesh: cylinderY(axleX, axleZ, slot.side === 1 ? wy0 + m.wheelW : wy0 - 0.5, slot.side === 1 ? wy0 + m.wheelW + 0.5 : wy0, m.wheelR * 0.45, 20) });
+    assembly.push(...wheelParts(axleX, axleZ, wy0, m.wheelW, m.wheelR, slot.side));
   }
   if (!fourWheel) {
-    assembly.push({ name: 'Ball caster', role: 'caster', color: '#adb5bd', printed: false, mesh: merge(cylinder(casterX, 0, groundZ + 8, -casterPillar - 3, 10, 18), cylinder(casterX, 0, groundZ, groundZ + 8, 6, 14)) });
+    assembly.push({ name: 'Ball caster', role: 'caster', color: '#868e96', printed: false, mesh: cylinder(casterX, 0, groundZ + 9, -casterPillar - 3, 11, 20) });
+    assembly.push({ name: 'Ball', role: 'caster', color: '#dee2e6', printed: false, mesh: merge(cylinder(casterX, 0, groundZ + 2, groundZ + 9, 7.5, 18), cylinder(casterX, 0, groundZ, groundZ + 2, 5, 14)) });
   }
   for (const p of placed) {
     const z0 = p.kind === 'board' && boardHolesWorld(p).length ? T + 6 : T;
-    assembly.push({ name: p.item.name, role: p.item.role, color: p.color, printed: false, mesh: box(p.x - p.l / 2, p.y - p.w / 2, z0, p.x + p.l / 2, p.y + p.w / 2, z0 + Math.min(p.h, 30)) });
+    assembly.push(...moduleParts(p.item.name, p.item.role, p.item.model, p.x - p.l / 2, p.y - p.w / 2, z0, p.l, p.w, Math.min(p.h, 30), p.color));
   }
   if (ultrasonic) {
     const sx = L - 3;
-    assembly.push({ name: ultrasonic.name, role: 'distance_sensor', color: '#1c7ed6', printed: false, mesh: merge(box(sx - 4, -22.5, T + 2, sx - 2, 22.5, T + 22), cylinderX(-13, T + 12, sx - 2, sx + 12, 8, 20), cylinderX(13, T + 12, sx - 2, sx + 12, 8, 20)) });
+    assembly.push({ name: ultrasonic.name, role: 'distance_sensor', color: '#1c7ed6', printed: false, mesh: box(sx - 4, -22.5, T + 2, sx - 2, 22.5, T + 22) });
+    assembly.push({ name: ultrasonic.name, role: 'distance_sensor', color: '#ced4da', printed: false, mesh: merge(cylinderX(-13, T + 12, sx - 2, sx + 12, 8, 24), cylinderX(13, T + 12, sx - 2, sx + 12, 8, 24)) });
+    assembly.push({ name: ultrasonic.name, role: 'distance_sensor', color: '#495057', printed: false, mesh: merge(cylinderX(-13, T + 12, sx + 12, sx + 12.4, 6, 20), cylinderX(13, T + 12, sx + 12, sx + 12.4, 6, 20)) });
   } else if (tof) {
     assembly.push({ name: tof.name, role: 'distance_sensor', color: '#212529', printed: false, mesh: box(L - 2, -10, T + 6, L, 10, T + 18) });
   }
@@ -491,7 +603,7 @@ function armDesign(items: QuoteItem[]): MechanicalDesign {
     z += sv.l + linkLen;
   }
   assembly.push({ name: 'Gripper', role: 'gripper', color: '#868e96', printed: false, mesh: merge(box(-15, -4, z, 15, 4, z + 8), box(-15, -4, z + 8, -10, 4, z + 40), box(10, -4, z + 8, 15, 4, z + 40)) });
-  for (const p of placed) assembly.push({ name: p.item.name, role: p.item.role, color: p.color, printed: false, mesh: box(p.x - p.l / 2, p.y - p.w / 2, T + 6, p.x + p.l / 2, p.y + p.w / 2, T + 6 + Math.min(p.h, 25)) });
+  for (const p of placed) assembly.push(...moduleParts(p.item.name, p.item.role, p.item.model, p.x - p.l / 2, p.y - p.w / 2, T + 6, p.l, p.w, Math.min(p.h, 25), p.color));
   return finish('arm', { length_mm: Math.max(endX + 6, R + 40) + R, width_mm: 2 * R, thickness_mm: T }, sv.h - 8, printed, assembly,
     [`Ø${2 * R} mm base with a pocket for the ${servoItem?.name ?? 'base servo'} and four M3 table-mount holes; electronics tray behind it.`, 'Links and gripper are shown for scale; print the base first and size the links to the reach you need.'],
     [`قاعدة قطرها ${2 * R} ملم فيها مكان لـ ${servoItem?.name ?? 'سيرفو القاعدة'} وأربع ثقوب M3 لتثبيتها على الطاولة، ووراها صينية للإلكترونيات.`, 'الأذرع والماسكة معروضة للتوضيح؛ اطبع القاعدة أول، وبعدين حدد طول الأذرع حسب المدى اللي بدك إياه.']);
@@ -515,7 +627,7 @@ function deckDesign(type: RobotType, items: QuoteItem[]): MechanicalDesign {
   const printedMesh = merge(plate, ...standoffs);
   const printed: PrintedPart[] = [{ name: 'Electronics deck', name_ar: 'صفيحة الإلكترونيات', mesh: printedMesh, volume_cm3: volumeCm3(printedMesh) }];
   const assembly: AssemblyPart[] = [{ name: 'Electronics deck', role: 'printed', color: '#FFCF94', printed: true, mesh: printedMesh }];
-  for (const p of placed) assembly.push({ name: p.item.name, role: p.item.role, color: p.color, printed: false, mesh: box(p.x - p.l / 2, p.y - p.w / 2, T + 6, p.x + p.l / 2, p.y + p.w / 2, T + 6 + Math.min(p.h, 30)) });
+  for (const p of placed) assembly.push(...moduleParts(p.item.name, p.item.role, p.item.model, p.x - p.l / 2, p.y - p.w / 2, T + 6, p.l, p.w, Math.min(p.h, 30), p.color));
   if (type === 'drone') {
     const arm = 110;
     for (const a of [45, 135, 225, 315]) {

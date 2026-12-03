@@ -21,6 +21,7 @@ import { robotLabel, roleLabel } from '../src/lib/labels.ts';
 import { generateCode, type CodeFile } from './codegen.ts';
 import { designMechanical, type MechanicalDesign } from './mechanical.ts';
 import { buildWiring, runChecks, type Check, type QuoteItem, type Wiring } from './engine.ts';
+import { wiringGuide, type NumberedWire, type WiringStep } from './wiringview.ts';
 import { DEFAULT_AGENT_STORES, LIVE_STORES, pickOffer, searchPart } from './stores.ts';
 import { understandRequest, type Understanding } from './understand.ts';
 
@@ -63,6 +64,7 @@ export interface AgentRun {
   checks: Check[];
   totals: { parts_jod: number; budget_jod: number; headroom_jod: number; live_priced: number; estimated: number; owned: number };
   wiring: Wiring | null;
+  wiring_guide: { wires: NumberedWire[]; steps: WiringStep[] } | null;
   code: CodeFile | null;
   mechanical: {
     family: MechanicalDesign['family'];
@@ -572,6 +574,7 @@ async function fitBudget(run: AgentRun, robotType: RobotType) {
 function designOutputs(run: AgentRun) {
   const started = Date.now();
   run.wiring = buildWiring(run.items);
+  run.wiring_guide = run.wiring ? wiringGuide(run.wiring) : null;
   run.code = run.robot_type ? generateCode(run.robot_name, run.robot_type, run.items, run.wiring) : null;
   if (run.robot_type) {
     const design = designMechanical(run.robot_type, run.items);
@@ -640,6 +643,7 @@ function emptyRun(message: string, stores: StoreName[]): AgentRun {
     checks: [],
     totals: { parts_jod: 0, budget_jod: 0, headroom_jod: 0, live_priced: 0, estimated: 0, owned: 0 },
     wiring: null,
+    wiring_guide: null,
     code: null,
     mechanical: null,
     trace: [],

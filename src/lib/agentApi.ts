@@ -67,6 +67,10 @@ export interface AgentRunView {
   checks: AgentCheck[];
   totals: { parts_jod: number; budget_jod: number; headroom_jod: number; live_priced: number; estimated: number; owned: number };
   wiring: { controller_label: string; logic_v: number; connections: Array<{ from_ref: string; from_pin: string; to_ref: string; to_pin: string; net: string; kind: string; note?: string }>; pin_map: Record<string, string>; notes: string[]; notes_ar: string[] } | null;
+  wiring_guide: {
+    wires: Array<{ id: number; color: string; color_name_en: string; color_name_ar: string; from_ref: string; from_pin: string; to_ref: string; to_pin: string; net: string; kind: string; note?: string }>;
+    steps: Array<{ title_ar: string; title_en: string; wires: number[]; tip_ar: string; tip_en: string }>;
+  } | null;
   mechanical: {
     family: string;
     plate: { length_mm: number; width_mm: number; thickness_mm: number };
@@ -126,6 +130,9 @@ export const agentApi = {
   },
   assembly(id: string): Promise<{ parts: Array<{ name: string; role: string; color: string; printed: boolean; tris: number[] }> }> {
     return call(`/api/v1/agent/runs/${id}/assembly`);
+  },
+  robotRenderUrl(id: string, version = 0): string {
+    return `/api/v1/agent/runs/${id}/preview/robot-render?v=${version}`;
   },
   wiringPreviewUrl(id: string): string {
     return `/api/v1/agent/runs/${id}/preview/wiring-svg`;
