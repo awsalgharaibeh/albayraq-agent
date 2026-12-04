@@ -79,9 +79,9 @@ Paste any of these into the live site:
 
 ## 🚀 How to run · خطوات التشغيل
 
+Unzip the project (or clone the repository), open a terminal in the `albayraq-agent` folder, then:
+
 ```bash
-git clone https://github.com/awsalgharaibeh/albayraq-agent.git
-cd albayraq-agent
 npm install --legacy-peer-deps
 npm run dev
 ```
