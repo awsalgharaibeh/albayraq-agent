@@ -68,32 +68,27 @@ per part, swap or remove parts (all re-checked), then **Approve** or **Reject**.
 return `403` until approval; rejection closes the quote with nothing exported. The agent never
 orders, pays or contacts anyone.
 
-## 5. What was built / not built
+## 5. What worked and what didn't
 
-**Built and working:** Arabic-first web app with live agent steps; dialect intake (15 scenarios + 9
-unseen inputs pass in `npm run test:agent`); budget planning across 20 robot types; Mouser + FX tools;
-15+ compatibility checks with automatic fixes; pin-level wiring as a schematic and as a picture of the
-real modules; starter firmware for Arduino, ESP32, Pico, STM32, Raspberry Pi and Betaflight with
-library install steps; printable chassis (STL) with 3-D preview; build guide adapted to experience,
-soldering iron and age; shop quote fields (customer, fee, margin, validity) and a customer link /
-embed code that sends the builder's list to the shop on WhatsApp; approval gate; package export with
-automatic verification of every file.
+**Worked**
+- Dialect intake: 15 Jordanian-Arabic scenarios + 9 unseen inputs pass end to end (`npm run test:agent`), including asking for a missing budget and refusing non-robots.
+- Automatic fixes, e.g. swapping a 4×AA pack for 2×18650 when the 5 V regulator would drop out; one fix per round, power first, stopped oscillation.
+- Live Mouser prices and stock, and the live USD→JOD rate.
+- Pin-level wiring drawn two ways (schematic + picture of the real modules), code from the same pin map, printable chassis, build guide adapted to experience, soldering iron and age.
+- Package verification after export: file count, CRC, totals, STL, pins vs wiring, wires drawn, guide steps.
 
-**Not built / limits:**
-- Live prices from Jordanian stores: both sites block automated access, so local prices are
-  estimates (labelled) with a search link per part. A shop's own price list import is the next step.
-- Temu, Alibaba and Amazon have no public price API; they appear as labelled estimates with links.
-- Part specs come from our curated catalog (115 modules), not parsed from datasheets.
-- Chassis dimensions use typical module sizes; the owner should measure before printing.
-- Runs are kept in memory (no database); a restart clears history. Shop settings live in the browser.
-- Module drawings in the wiring picture are illustrations; pin labels follow each module's silkscreen.
-- The Phase 1 plan named Next.js + FastAPI; we built one TypeScript service to ship faster and run in one place.
+**Didn't work / limits**
+- Live prices from Jordanian stores: both sites block automated access, so local prices are labelled estimates with search links. A shop's own price-list import is the next step.
+- Temu, Alibaba, Amazon: no public price API, so links + estimates only.
+- Our first model, `gemini-2.5-flash`, was closed to new users mid-build; fixed with the model fallback list.
+- Specs come from our curated catalog (115 modules), not parsed from datasheets; the chassis uses typical module sizes.
+- No database: runs live in memory and a restart clears them. Phase 1 planned Next.js + FastAPI; we built one TypeScript service to ship faster.
 
 ## 6. Monthly cost
 
-| Item | Prototype | One small shop in production |
+| Item | Prototype (now) | One small shop in production |
 |---|---|---|
-| Hosting (Render) | JD 0 (free tier, sleeps when idle) | ≈ JD 5 (always-on instance, USD 7) |
-| Gemini 3.5 Flash-Lite | JD 0 (free tier) | under JD 1 for 1,000 quotes (≈ 700 input + 150 output tokens each; input USD 0.30 per M) |
-| Mouser API, exchange-rate API | JD 0 | JD 0 (free, 1,000 Mouser calls/day) |
+| Hosting (Render) | JD 0 (free plan, sleeps when idle) | ≈ JD 5 (Starter instance, always on, USD 7) |
+| Gemini 3.5 Flash-Lite | JD 0 (free tier) | ≈ JD 0.4 per 1,000 quotes (≈ 700 input + 150 output tokens each; USD 0.30 / 2.50 per million tokens) |
+| Mouser API, exchange-rate API | JD 0 | JD 0 (free) |
 | **Total** | **JD 0** | **≈ JD 5–6 per month** |
